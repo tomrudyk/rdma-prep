@@ -3,55 +3,52 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RDMA congestion and deadlock prep</title>
-<link rel="stylesheet" href="css/style.css">
+<title>RDMA in the datacenter: a 50-minute prep book</title>
+<meta name="description" content="A short step-by-step book to prepare for the lecture on DCQCN and deadlocks in datacenter networks.">
+<link rel="stylesheet" href="css/book.css">
 </head>
 <body>
-<a class="skip-link" href="#main">Skip to content</a>
-<nav id="site-nav" data-root=""><noscript><a href="index.html">Home</a></noscript></nav>
-<header class="page-header"><h1>RDMA congestion and deadlock prep</h1></header>
-<main id="main">
-<p class="intro">An interactive preparation for two datacenter-networking papers, done on your own before class. Each stage takes a few minutes: read a little, try the animation, answer the questions. Nothing you type is stored or sent anywhere. The times below are rough estimates, about 75 minutes in total.</p>
+<div class="book">
+  <header class="book-head">
+    <div class="head-row">
+      <p class="part-label" id="part-label">Part 1 · DCQCN</p>
+      <p class="step-meta" id="step-meta">
+        <span id="meta-step">Step 1 of 9</span><span class="sep" aria-hidden="true"> · </span><span id="meta-min">4 min</span><span class="sep" aria-hidden="true"> · </span><span id="meta-left">about 50 min left</span>
+      </p>
+    </div>
+    <div id="progress" class="progress" role="progressbar" aria-label="Progress through the book" aria-valuemin="1" aria-valuemax="9" aria-valuenow="1" aria-valuetext="Step 1 of 9"></div>
+  </header>
 
-<section class="card" aria-labelledby="h-start">
-  <h2 id="h-start">Start here</h2>
-  <p><a href="pages/00-concepts.html">Concepts</a> (about 10 min): the eight terms used by both papers, each with a small animation.</p>
-</section>
+  <main id="stage" class="stage">
+    <noscript><p class="step-text">This book runs in your browser and needs JavaScript switched on.</p></noscript>
+  </main>
 
-<section class="card" aria-labelledby="h-p1">
-  <h2 id="h-p1">Part 1: DCQCN (about 40 min)</h2>
-  <p>Zhu et al., SIGCOMM 2015. Read in this order.</p>
-  <ol>
-    <li><a href="pages/01-motivation.html">Motivation</a> (about 5 min)</li>
-    <li><a href="pages/02-problem.html">The problem</a> (about 10 min)</li>
-    <li><a href="pages/03-playground.html">Playground</a> (about 15 min)</li>
-    <li><a href="pages/04-solution.html">The paper&rsquo;s solution</a> (about 10 min)</li>
-  </ol>
-</section>
-
-<section class="card" aria-labelledby="h-p2">
-  <h2 id="h-p2">Part 2: Deadlocks (about 25 min)</h2>
-  <p>Hu et al., HotNets 2016. Read in this order. The last page ends with an open question that we will discuss in class.</p>
-  <ol>
-    <li><a href="pages/05-story.html">The story</a> (about 5 min)</li>
-    <li><a href="pages/06-whatif.html">What if PFC fires?</a> (about 10 min)</li>
-    <li><a href="pages/07-open-question.html">Open question</a> (about 10 min)</li>
-  </ol>
-</section>
-
-<section class="card" aria-labelledby="h-how">
-  <h2 id="h-how">How to use the pages</h2>
-  <p>Every animation has Play/Pause and Step controls. Short excerpts from the papers are shown as images, marked &ldquo;Read this&rdquo;, with page numbers. The playground is a model of the paper&rsquo;s equations, not a testbed.</p>
-</section>
-</main>
-<footer class="site-footer">
-  <div class="inner">
-    <p>Based on: Zhu et al., &ldquo;Congestion Control for Large-Scale RDMA Deployments&rdquo;, SIGCOMM 2015.</p>
-    <p>Hu et al., &ldquo;Deadlocks in Datacenter Networks: Why Do They Form, and How to Avoid Them&rdquo;, HotNets 2016.</p>
+  <div class="controls" role="group" aria-label="Move through the book">
+    <div class="controls-inner">
+      <button type="button" id="btn-back" class="btn-back">Back</button>
+      <p id="gate-hint" class="gate-hint" aria-live="polite"></p>
+      <button type="button" id="btn-next" class="btn-next">Next</button>
+    </div>
   </div>
-</footer>
-<script src="js/common.js"></script>
+
+  <footer class="credits">
+    <p>Based on Y. Zhu et al., &ldquo;Congestion Control for Large-Scale RDMA Deployments&rdquo;, ACM SIGCOMM 2015, and C. Hu et al., &ldquo;Deadlocks in Datacenter Networks: Why Do They Form, and How to Avoid Them&rdquo;, ACM HotNets 2016.</p>
+    <p>Quotes are short excerpts shown for teaching, each with its page number. Please read the papers themselves.</p>
+  </footer>
+</div>
+
+<script src="js/excerpts.js"></script>
 <script src="js/anim.js"></script>
-<script>Common.mountNav('home');</script>
+<script src="js/engine.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/game.js"></script>
+<script src="js/game-view.js"></script>
+<script src="js/toys.js"></script>
+<script src="js/steps/animations.js"></script>
+<script src="js/steps/part1.js"></script>
+<script src="js/ring.js"></script>
+<script src="js/ring-view.js"></script>
+<script src="js/steps/part2.js"></script>
+<script src="js/book.js"></script>
 </body>
 </html>

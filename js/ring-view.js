@@ -1,315 +1,344 @@
-/*
- * ring-view.js - draws a RingSim state (js/ring-sim.js) on a canvas.
- *
- *   RingView.mount(canvas, getState) -> { draw(progress) }
- *     getState()  returns the current RingSim state.
- *     progress    0..1, how far the packets of the most recent tick have
- *                 travelled along their links (default 0.5).
- *
- * Picture: four switches in the ring order A -> B -> D -> C -> A, drawn
- * clockwise (A top-left, B top-right, D bottom-right, C bottom-left). Each
- * switch shows its buffer as a bar of cells with a dashed line at the PFC
- * threshold (the level at which the switch pauses its upstream neighbour);
- * the cells turn red at or above that line. Packets that moved in the last
- * tick are dots on their link. A link whose receiving switch asserts PFC is
- * drawn red with a PAUSE marker (hand icon). The bottom line shows the
- * delivered-packet counters and a FROZEN banner appears when RingSim.isFrozen.
- *
- * Layout and colours are DOM-free helpers (RingView.layout, linkSegment,
- * packetPos, palette) so they can be tested in Node; mount() handles the
- * canvas size, devicePixelRatio and theme (CSS variables).
- */
 (function (root) {
   'use strict';
 
-  var Sim = root.RingSim || (typeof require === 'function' ? require('./ring-sim.js') : null);
-  var FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
-  var RING = ['A', 'B', 'D', 'C'];
-  var HOST_R = 15;
+  // RingView: draws a Ring state (js/ring.js) on a canvas.
+  //
+  //   var v = RingView.mount(container, {getState, motion})
+  //   v.draw(progress?)  progress in [0, 1): packets of state.lastMoves are drawn on their way;
+  //                      without it (or without motion) no moving dots are drawn
+  //   v.destroy()        removes the canvas and listeners (safe to call twice)
+  //
+  // Layout: A top-left, B top-right, C bottom-right, D bottom-left, links clockwise.
+  // Navy for the network, the warm signal colour only for PAUSE, hot buffers and the banner.
 
-  // ---------------------------------------------------------------- pure helpers
-  function layout(w, h) {
-    var bw = Math.max(104, w * 0.19), bh = Math.max(56, h * 0.2);
-    var L = {
-      w: w, h: h, bw: bw, bh: bh,
-      A: { x: w * 0.31, y: h * 0.25 },
-      B: { x: w * 0.69, y: h * 0.25 },
-      D: { x: w * 0.69, y: h * 0.70 },
-      C: { x: w * 0.31, y: h * 0.70 }
-    };
-    // host inlets (where new packets come from) and the network exit
-    L.inlet = {
-      A: { x: w * 0.045, y: L.A.y },
-      B: { x: w * 0.955, y: L.B.y },
-      C: { x: w * 0.045, y: L.C.y },
-      D: { x: L.D.x, y: Math.min(h * 0.93, L.D.y + bh / 2 + 34) }
-    };
-    L.out = { x: w * 0.95, y: L.D.y };
-    L.center = { x: w / 2, y: (L.A.y + L.D.y) / 2 };
-    return L;
-  }
+  var C = {
+    paper: '#ffffff', ink: '#0b1f4b', text: '#1b2745', muted: '#56637f', mist: '#f1f4f9', mist2: '#e4e9f2',
+    line: '#c9d3e3', signal: '#e8590c', signalDeep: '#b8440a', signalSoft: '#fff1e8',
+  };
+  var SERIF = 'Charter, "Bitstream Charter", "Iowan Old Style", Cambria, Georgia, serif';
+  var SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+  var NEXT = { A: 'B', B: 'C', C: 'D', D: 'A' };
+  var PREV = { A: 'D', B: 'A', C: 'B', D: 'C' };
 
-  function edge(L, id, side) {
-    var c = L[id], hw = L.bw / 2, hh = L.bh / 2;
-    if (side === 'left') return { x: c.x - hw, y: c.y };
-    if (side === 'right') return { x: c.x + hw, y: c.y };
-    if (side === 'top') return { x: c.x, y: c.y - hh };
-    return { x: c.x, y: c.y + hh };
-  }
-
-  // Straight segment for a link; from/to are 'host', 'A'..'D' or 'out'.
-  function linkSegment(L, from, to) {
-    var a, b;
-    if (from === 'host') {
-      var inl = L.inlet[to] || L.inlet.A;
-      var side = to === 'B' ? 'right' : to === 'D' ? 'bottom' : 'left';
-      var tgt = edge(L, to in L.inlet ? to : 'A', side);
-      var dx = tgt.x - inl.x, dy = tgt.y - inl.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
-      a = { x: inl.x + dx / d * HOST_R, y: inl.y + dy / d * HOST_R }; b = tgt;
-    } else if (to === 'out') {
-      a = edge(L, from, 'right'); b = L.out;
-    } else if (from === 'A' && to === 'B') { a = edge(L, 'A', 'right'); b = edge(L, 'B', 'left'); }
-    else if (from === 'B' && to === 'D') { a = edge(L, 'B', 'bottom'); b = edge(L, 'D', 'top'); }
-    else if (from === 'D' && to === 'C') { a = edge(L, 'D', 'left'); b = edge(L, 'C', 'right'); }
-    else if (from === 'C' && to === 'A') { a = edge(L, 'C', 'top'); b = edge(L, 'A', 'bottom'); }
-    else { a = L[from] || L.center; b = L[to] || L.center; }
-    return { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
-  }
-
-  function packetPos(L, from, to, t) {
-    var s = linkSegment(L, from, to);
-    t = Math.max(0, Math.min(1, Number(t) || 0));
-    return { x: s.x1 + (s.x2 - s.x1) * t, y: s.y1 + (s.y2 - s.y1) * t };
-  }
-
-  // Where the PAUSE marker of a link goes: its midpoint, moved outwards
-  // (away from the ring centre) on the vertical links so the FROZEN banner in
-  // the middle does not cover it.
-  function markerPos(L, from, to) {
-    var sg = linkSegment(L, from, to);
-    var x = (sg.x1 + sg.x2) / 2, y = (sg.y1 + sg.y2) / 2;
-    if (Math.abs(sg.x1 - sg.x2) < 1 && from !== 'host') x += x < L.center.x ? -40 : 40;
-    return { x: x, y: y };
-  }
-
-  function palette(get, dark) {
-    function v(name, dflt) { var x = get ? get(name) : ''; return x || dflt; }
-    return {
-      bg: v('--bg', '#fbfbfa'), surface: v('--surface', '#ffffff'), text: v('--text', '#1d2330'),
-      muted: v('--muted', '#566074'), border: v('--border', '#d9dde5'), accent: v('--accent', '#1f5fd1'),
-      red: dark ? '#ff7b7b' : '#c62828', redSoft: dark ? '#4a1d1d' : '#fde2e2',
-      onRed: dark ? '#1a0505' : '#ffffff',
-      packet: dark ? '#7ee0a4' : '#15803d'
-    };
-  }
-
-  // ---------------------------------------------------------------- drawing
-  function roundRect(ctx, x, y, w, h, r) {
+  function rr(ctx, x, y, w, h, r) {
+    r = Math.max(0, Math.min(r, w / 2, h / 2));
     ctx.beginPath();
     ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y); ctx.arcTo(x + w, y, x + w, y + r, r);
-    ctx.lineTo(x + w, y + h - r); ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
-    ctx.lineTo(x + r, y + h); ctx.arcTo(x, y + h, x, y + h - r, r);
-    ctx.lineTo(x, y + r); ctx.arcTo(x, y, x + r, y, r);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
   }
 
-  function arrow(ctx, s, color, width, dashed) {
-    var dx = s.x2 - s.x1, dy = s.y2 - s.y1, len = Math.sqrt(dx * dx + dy * dy) || 1;
-    var ux = dx / len, uy = dy / len, head = 9;
-    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width;
-    if (ctx.setLineDash) ctx.setLineDash(dashed ? [5, 5] : []);
-    ctx.beginPath(); ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2 - ux * head, s.y2 - uy * head); ctx.stroke();
+  function arrow(ctx, x1, y1, x2, y2, color, width, dash) {
+    var a = Math.atan2(y2 - y1, x2 - x1);
+    var head = 6 + width * 1.6;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    if (ctx.setLineDash) ctx.setLineDash(dash || []);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2 - Math.cos(a) * head * 0.8, y2 - Math.sin(a) * head * 0.8);
+    ctx.stroke();
     if (ctx.setLineDash) ctx.setLineDash([]);
     ctx.beginPath();
-    ctx.moveTo(s.x2, s.y2);
-    ctx.lineTo(s.x2 - ux * head - uy * head * 0.55, s.y2 - uy * head + ux * head * 0.55);
-    ctx.lineTo(s.x2 - ux * head + uy * head * 0.55, s.y2 - uy * head - ux * head * 0.55);
-    ctx.closePath(); ctx.fill();
+    ctx.moveTo(x2, y2);
+    ctx.lineTo(x2 - Math.cos(a - 0.45) * head, y2 - Math.sin(a - 0.45) * head);
+    ctx.lineTo(x2 - Math.cos(a + 0.45) * head, y2 - Math.sin(a + 0.45) * head);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
 
-  function hand(ctx, x, y, color) {
-    // a small raised palm: four fingers and a palm
-    ctx.fillStyle = color;
-    for (var i = 0; i < 4; i++) ctx.fillRect(x - 6 + i * 3.2, y - 8 + (i === 0 || i === 3 ? 2 : 0), 2.4, 7);
-    ctx.fillRect(x - 6, y - 2, 12.2, 7);
-    ctx.fillRect(x + 6, y - 1, 2.6, 4);
-  }
-
-  function pauseMarker(ctx, x, y, P) {
-    var label = 'PAUSE';
-    ctx.font = 'bold 11px ' + FONT;
-    var tw = ctx.measureText(label).width || 36;
-    var w = tw + 30, h = 20;
-    roundRect(ctx, x - w / 2, y - h / 2, w, h, 9);
-    ctx.fillStyle = P.redSoft; ctx.fill();
-    ctx.strokeStyle = P.red; ctx.lineWidth = 1.5; ctx.stroke();
-    hand(ctx, x - w / 2 + 12, y + 1, P.red);
-    ctx.fillStyle = P.red; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, x - w / 2 + 22, y + 1);
-  }
-
-  function drawSwitch(ctx, L, sw, cfg, P) {
-    var c = L[sw.id], x = c.x - L.bw / 2, y = c.y - L.bh / 2;
-    var hot = sw.buffer >= cfg.pfcThreshold;
-    roundRect(ctx, x, y, L.bw, L.bh, 10);
-    ctx.fillStyle = P.surface; ctx.fill();
-    ctx.strokeStyle = sw.paused ? P.red : P.border; ctx.lineWidth = sw.paused ? 2.5 : 1.5; ctx.stroke();
-
-    ctx.fillStyle = P.text; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    ctx.font = 'bold 15px ' + FONT;
-    ctx.fillText('Switch ' + sw.id, x + 8, y + 6);
-    ctx.font = '12px ' + FONT; ctx.fillStyle = hot ? P.red : P.muted; ctx.textAlign = 'left';
-    ctx.fillText('buffer ' + sw.buffer + '/' + cfg.capacity, x + 8, y + 25);
-
-    // buffer bar
-    var bx = x + 8, bwid = L.bw - 16, by = y + L.bh - 24, bh = 14;
-    var cell = bwid / cfg.capacity;
-    ctx.fillStyle = P.bg; ctx.fillRect(bx, by, bwid, bh);
-    for (var i = 0; i < sw.buffer; i++) {
-      ctx.fillStyle = hot ? P.red : P.accent;
-      ctx.fillRect(bx + i * cell + 0.75, by + 1, Math.max(1, cell - 1.5), bh - 2);
-    }
-    ctx.strokeStyle = P.border; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bwid, bh);
-    var tx = bx + cfg.pfcThreshold * cell;
-    ctx.strokeStyle = P.red; ctx.lineWidth = 2;
-    if (ctx.setLineDash) ctx.setLineDash([3, 2]);
-    ctx.beginPath(); ctx.moveTo(tx, by - 4); ctx.lineTo(tx, by + bh + 4); ctx.stroke();
-    if (ctx.setLineDash) ctx.setLineDash([]);
-
-    if (sw.forcedPfc) {
-      ctx.font = 'bold 11px ' + FONT; ctx.fillStyle = P.red; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-      ctx.fillText('PFC fired here', c.x, y - 3);
-    }
-  }
-
-  function drawHost(ctx, p, label, P) {
-    ctx.beginPath(); ctx.arc(p.x, p.y, HOST_R, 0, Math.PI * 2);
-    ctx.fillStyle = P.surface; ctx.fill(); ctx.strokeStyle = P.muted; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.fillStyle = P.muted; ctx.font = '9px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, p.x, p.y);
-  }
-
-  function render(ctx, L, s, progress, P) {
-    var frozen = Sim && Sim.isFrozen ? Sim.isFrozen(s) : false;
-    var cfg = s.config;
-    ctx.clearRect(0, 0, L.w, L.h);
-    ctx.fillStyle = P.bg; ctx.fillRect(0, 0, L.w, L.h);
-
-    // base geometry: the exit and the (unused while healthy) D -> C link
-    var links = Sim ? Sim.links(s) : [];
-    var usesDC = links.some(function (l) { return l.from === 'D' && l.to === 'C'; });
-    if (!usesDC) arrow(ctx, linkSegment(L, 'D', 'C'), P.border, 1.5, true);
-    else arrow(ctx, linkSegment(L, 'D', 'out'), P.border, 1.5, true);
-
-    // hosts
-    drawHost(ctx, L.inlet.A, 'host', P);
-    if (s.routingBug) ['B', 'C', 'D'].forEach(function (id) { drawHost(ctx, L.inlet[id], 'host', P); });
-    if (s.routingBug) arrowsFromHosts(ctx, L, P);
-    ctx.fillStyle = P.muted; ctx.font = '11px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    ctx.fillText('leaves the', L.out.x, L.out.y + 8);
-    ctx.fillText('network', L.out.x, L.out.y + 21);
-
-    // active links
-    links.forEach(function (l) {
-      arrow(ctx, linkSegment(L, l.from, l.to), l.paused ? P.red : P.muted, l.paused ? 3 : 2, false);
+  function layout(W) {
+    var narrow = W < 520;
+    var H = narrow ? Math.round(W * 1.08) : Math.round(Math.min(W * 0.72, 470));
+    var pad = narrow ? 4 : 12;
+    var cardW = narrow ? Math.round((W - 2 * pad) * 0.37) : Math.min(196, Math.round(W * 0.31));
+    var cardH = narrow ? 78 : 96;
+    var edge = narrow ? 34 : 40;  // room above A for "in" and below D for "out"
+    var xl = pad + cardW / 2, xr = W - pad - cardW / 2;
+    var yt = edge + cardH / 2, yb = H - edge - cardH / 2;
+    var cards = {
+      A: { cx: xl, cy: yt }, B: { cx: xr, cy: yt }, C: { cx: xr, cy: yb }, D: { cx: xl, cy: yb },
+    };
+    Object.keys(cards).forEach(function (k) {
+      var c = cards[k];
+      c.x = c.cx - cardW / 2; c.y = c.cy - cardH / 2; c.w = cardW; c.h = cardH;
     });
-
-    s.switches.forEach(function (sw) { drawSwitch(ctx, L, sw, cfg, P); });
-
-    // packets moved during the last tick
-    var t = progress == null ? 0.5 : progress;
-    (s.lastMoves || []).forEach(function (m) {
-      for (var k = 0; k < m.count; k++) {
-        var p = packetPos(L, m.from, m.to, Math.max(0, t - k * 0.25));
-        ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
-        ctx.fillStyle = P.packet; ctx.fill();
-        ctx.strokeStyle = P.surface; ctx.lineWidth = 1; ctx.stroke();
-      }
-    });
-
-    // PAUSE markers on top
-    links.forEach(function (l) {
-      if (!l.paused) return;
-      var m = markerPos(L, l.from, l.to);
-      pauseMarker(ctx, m.x, m.y, P);
-    });
-
-    // counters
-    ctx.fillStyle = P.text; ctx.font = '13px ' + FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-    ctx.fillText('Delivered, last ' + (Sim ? Sim.WINDOW : 20) + ' ticks: ' + s.deliveredLastWindow +
-      '    Total delivered: ' + s.delivered, 10, L.h - 8);
-    ctx.textAlign = 'right'; ctx.fillStyle = P.muted;
-    ctx.fillText('tick ' + s.tick, L.w - 10, L.h - 8);
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.font = '12px ' + FONT;
-    ctx.fillText(s.routingBug ? "D's routing: broken (sends to C)" : "D's routing: correct",
-      10, 8);
-    ctx.fillText('Traffic: ' + (s.traffic ? 'on' : 'off'), 10, 24);
-
-    if (frozen) {
-      var bw = Math.max(120, Math.min(L.w - 40, (L.B.x - L.A.x) - 30, 260)), bh = 46;
-      roundRect(ctx, L.center.x - bw / 2, L.center.y - bh / 2, bw, bh, 10);
-      ctx.fillStyle = P.red; ctx.fill();
-      ctx.fillStyle = P.onRed; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = 'bold 20px ' + FONT;
-      ctx.fillText('FROZEN', L.center.x, L.center.y - 7);
-      ctx.font = '11px ' + FONT;
-      ctx.fillText('nothing moved for ' + (Sim ? Sim.WINDOW : 20) + ' ticks', L.center.x, L.center.y + 12);
-    }
+    var gap = narrow ? 8 : 12;
+    var paths = {
+      AB: [cards.A.x + cardW + gap, yt, cards.B.x - gap, yt],
+      BC: [xr, cards.B.y + cardH + gap, xr, cards.C.y - gap],
+      CD: [cards.C.x - gap, yb, cards.D.x + cardW + gap, yb],
+      DA: [xl, cards.D.y - gap, xl, cards.A.y + cardH + gap],
+      inA: [xl, 4, xl, cards.A.y - 5],
+      Dout: [xl, cards.D.y + cardH + 5, xl, H - 4],
+    };
+    return { W: W, H: H, narrow: narrow, cards: cards, cardW: cardW, cardH: cardH, paths: paths };
   }
 
-  function arrowsFromHosts(ctx, L, P) {
-    ['B', 'C', 'D'].forEach(function (id) { arrow(ctx, linkSegment(L, 'host', id), P.border, 1, false); });
+  function pathFor(L, from, to) {
+    if (from === 'in') return L.paths.inA;
+    if (to === 'out') return L.paths.Dout;
+    return L.paths[from + to] || null;
   }
 
-  // ---------------------------------------------------------------- mount
-  function mount(canvas, getState) {
-    var ctx = canvas.getContext('2d');
-    var cssW = 0, cssH = 0, dpr = 1;
+  function valid(s) {
+    return s && Array.isArray(s.switches) && s.switches.length === 4;
+  }
 
-    // The picture is drawn at a logical width of 520-680 px. On narrower
-    // screens CSS scales the canvas down (width 100%, height auto) so the
-    // whole ring stays visible instead of being cramped.
+  function describe(s) {
+    if (!valid(s)) return 'A ring of four switches, A, B, C and D.';
+    var parts = s.switches.map(function (x) { return x.id + ' holds ' + x.buffer; });
+    var paused = s.switches.filter(function (x) { return x.paused; }).map(function (x) { return x.id + ' to ' + NEXT[x.id]; });
+    var t = 'A ring of four switches: A to B to C to D' + (s.routingBug ? ', and D sends its packets back to A. ' : ', then out of the network. ') +
+      'Buffers: ' + parts.join(', ') + '. Delivered: ' + s.delivered + '.';
+    if (paused.length) t += ' Paused links: ' + paused.join(', ') + '.';
+    if (s.frozen) t += ' Deadlock: no packet moves.';
+    return t;
+  }
+
+  function mount(container, opts) {
+    var o = opts || {};
+    var getState = typeof o.getState === 'function' ? o.getState : function () { return null; };
+    var motion = !!o.motion;
+    var doc = root.document;
+    var cv = doc.createElement('canvas');
+    cv.className = 'toy-canvas ring-canvas';
+    cv.setAttribute('role', 'img');
+    cv.setAttribute('aria-label', describe(null));
+    container.appendChild(cv);
+    var ctx = cv.getContext ? cv.getContext('2d') : null;
+    var L = null;
+    var dead = false;
+    var lastProgress;
+
     function size() {
-      var parentW = Math.floor((canvas.parentNode && canvas.parentNode.clientWidth) || canvas.clientWidth || 640);
-      var w = Math.max(520, Math.min(680, parentW));
-      var h = Math.round(w * 0.66);
-      var d = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
-      if (w !== cssW || h !== cssH || d !== dpr || canvas.width !== Math.round(w * d)) {
-        cssW = w; cssH = h; dpr = d;
-        canvas.width = Math.round(w * d); canvas.height = Math.round(h * d);
-      }
-      if (canvas.style) {
-        var scaled = parentW < w;
-        canvas.style.width = scaled ? '100%' : w + 'px';
-        canvas.style.height = scaled ? 'auto' : h + 'px';
-      }
+      var w = 640;
+      try {
+        var r = container.getBoundingClientRect ? container.getBoundingClientRect() : null;
+        if (r && r.width > 0) w = r.width;
+      } catch (e) { /* keep the default width */ }
+      w = Math.max(280, Math.min(720, Math.floor(w)));
+      if (L && L.W === w) return;
+      L = layout(w);
+      var dpr = Math.max(1, Math.min(3, root.devicePixelRatio || 1));
+      cv.width = Math.round(L.W * dpr);
+      cv.height = Math.round(L.H * dpr);
+      cv.style.width = L.W + 'px';
+      cv.style.height = L.H + 'px';
+      cv.style.maxWidth = '100%';
+      if (ctx && ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    function themed() {
-      var get = null, dark = false;
-      if (typeof getComputedStyle === 'function' && typeof document !== 'undefined') {
-        var cs = getComputedStyle(document.documentElement);
-        get = function (n) { return cs.getPropertyValue(n).trim(); };
+    function onResize() { if (!dead) { L = null; size(); draw(lastProgress); } }
+    if (root.addEventListener) root.addEventListener('resize', onResize);
+
+    function drawCard(s, sw) {
+      var c = L.cards[sw.id];
+      var n = L.narrow;
+      var prev = s.switches[['A', 'B', 'C', 'D'].indexOf(PREV[sw.id])];
+      var hot = sw.buffer >= s.pfcThreshold || (prev && prev.paused);
+      // card
+      ctx.save();
+      ctx.shadowColor = 'rgba(11, 31, 75, 0.14)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 6;
+      rr(ctx, c.x, c.y, c.w, c.h, 14);
+      ctx.fillStyle = C.paper;
+      ctx.fill();
+      ctx.restore();
+      rr(ctx, c.x, c.y, c.w, c.h, 14);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = hot ? C.signal : C.ink;
+      ctx.stroke();
+      // name and count
+      var ip = n ? 10 : 14;
+      ctx.fillStyle = C.ink;
+      ctx.font = '700 ' + (n ? 26 : 32) + 'px ' + SERIF;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(sw.id, c.x + ip, c.y + (n ? 32 : 40));
+      ctx.font = '600 ' + (n ? 12 : 14) + 'px ' + SANS;
+      ctx.fillStyle = hot ? C.signalDeep : C.muted;
+      ctx.textAlign = 'right';
+      ctx.fillText(sw.buffer + (n ? '' : (sw.buffer === 1 ? ' packet' : ' packets')), c.x + c.w - ip, c.y + (n ? 30 : 36));
+      // buffer: one cell per packet slot
+      var bx = c.x + ip, bw = c.w - 2 * ip, bh = n ? 12 : 16, by = c.y + c.h - ip - bh;
+      var cap = Math.max(1, s.capacity || 1);
+      var fill = hot ? C.signal : C.ink;
+      if (cap <= 40) {
+        var g = cap > 24 ? 1 : 2;
+        var cw = (bw - g * (cap - 1)) / cap;
+        for (var i = 0; i < cap; i++) {
+          rr(ctx, bx + i * (cw + g), by, cw, bh, Math.min(2.5, cw / 2));
+          ctx.fillStyle = i < sw.buffer ? fill : C.mist2;
+          ctx.fill();
+        }
+      } else {
+        rr(ctx, bx, by, bw, bh, 3); ctx.fillStyle = C.mist2; ctx.fill();
+        rr(ctx, bx, by, bw * Math.min(1, sw.buffer / cap), bh, 3); ctx.fillStyle = fill; ctx.fill();
       }
-      if (typeof window !== 'undefined' && window.matchMedia) {
-        dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      }
-      return palette(get, dark);
+      // pause level mark
+      var mx = bx + bw * (s.pfcThreshold / cap) - (cap <= 40 ? 1 : 0);
+      ctx.fillStyle = hot ? C.signalDeep : C.muted;
+      ctx.fillRect(Math.round(mx) - 1, by - 5, 2, bh + 10);
     }
+
+    function pill(x, y, label) {
+      var n = L.narrow;
+      ctx.font = '800 ' + (n ? 11 : 13) + 'px ' + SANS;
+      var tw = ctx.measureText ? ctx.measureText(label).width : label.length * 8;
+      var w = tw + (n ? 14 : 20), h = n ? 20 : 24;
+      ctx.save();
+      ctx.shadowColor = 'rgba(232, 89, 12, 0.35)';
+      ctx.shadowBlur = 10;
+      rr(ctx, x - w / 2, y - h / 2, w, h, h / 2);
+      ctx.fillStyle = C.signal;
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, x, y + 0.5);
+      ctx.textBaseline = 'alphabetic';
+    }
+
+    function ease(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
 
     function draw(progress) {
-      var s = getState();
-      if (!s || !ctx) return;
+      if (dead || !ctx) return;
+      lastProgress = progress;
       size();
-      if (ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      render(ctx, layout(cssW, cssH), s, progress, themed());
+      var s = getState();
+      ctx.clearRect(0, 0, L.W, L.H);
+      cv.setAttribute('aria-label', describe(s));
+      if (!valid(s)) return;
+      var n = L.narrow;
+      var byId = {};
+      s.switches.forEach(function (x) { byId[x.id] = x; });
+
+      // in / out arrows
+      var pin = L.paths.inA, pout = L.paths.Dout;
+      var injecting = !byId.D.paused;
+      arrow(ctx, pin[0], pin[1], pin[2], pin[3], injecting ? C.ink : C.line, 2);
+      ctx.font = '600 ' + (n ? 12 : 14) + 'px ' + SANS;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = C.muted;
+      ctx.fillText('in', pin[0] + 10, pin[1] + (n ? 14 : 16));
+      arrow(ctx, pout[0], pout[1], pout[2], pout[3], s.routingBug ? C.line : C.ink, 2, s.routingBug ? [3, 5] : null);
+      ctx.fillStyle = C.muted;
+      ctx.fillText('out', pout[0] + 10, pout[3] - (n ? 6 : 8));
+      if (s.routingBug) {
+        var mx = pout[0], my = (pout[1] + pout[3]) / 2;
+        ctx.save();
+        ctx.strokeStyle = C.signal;
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(mx - 6, my - 6); ctx.lineTo(mx + 6, my + 6);
+        ctx.moveTo(mx + 6, my - 6); ctx.lineTo(mx - 6, my + 6);
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = C.signalDeep;
+        ctx.font = '600 ' + (n ? 12 : 14) + 'px ' + SANS;
+        ctx.fillText(n ? 'route broken' : 'D’s route is broken', pout[0] + (n ? 40 : 46), pout[3] - (n ? 6 : 8));
+      }
+
+      // ring links
+      var links = [['A', 'B'], ['B', 'C'], ['C', 'D'], ['D', 'A']];
+      links.forEach(function (l) {
+        var p = L.paths[l[0] + l[1]];
+        var paused = byId[l[0]].paused;
+        var bugLink = l[0] === 'D' && s.routingBug;
+        var col = paused ? C.signal : (l[0] === 'D' && !s.routingBug ? C.line : C.ink);
+        arrow(ctx, p[0], p[1], p[2], p[3], col, paused ? 2.5 : (bugLink ? 2.5 : 2), (l[0] === 'D' && !s.routingBug) ? [3, 5] : null);
+      });
+
+      // moving packets
+      if (motion && typeof progress === 'number' && progress >= 0 && progress < 1 && Array.isArray(s.lastMoves)) {
+        var t = ease(progress);
+        s.lastMoves.forEach(function (m) {
+          var p = pathFor(L, m.from, m.to);
+          if (!p) return;
+          for (var k = 0; k < Math.min(4, m.count || 1); k++) {
+            var tk = Math.max(0, t - k * 0.12);
+            var x = p[0] + (p[2] - p[0]) * tk, y = p[1] + (p[3] - p[1]) * tk;
+            ctx.beginPath();
+            ctx.arc(x, y, n ? 5 : 6, 0, Math.PI * 2);
+            ctx.fillStyle = C.ink;
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = C.paper;
+            ctx.stroke();
+          }
+        });
+      }
+
+      // switch cards
+      s.switches.forEach(function (sw) { drawCard(s, sw); });
+
+      // PAUSE pills in the middle of paused links
+      links.forEach(function (l) {
+        if (!byId[l[0]].paused) return;
+        var p = L.paths[l[0] + l[1]];
+        pill((p[0] + p[2]) / 2, (p[1] + p[3]) / 2, 'PAUSE');
+      });
+
+      var cx = L.W / 2, cy = L.H / 2;
+      if (!s.frozen) {
+        // delivered counter in the middle of the ring
+        ctx.textAlign = 'center';
+        ctx.fillStyle = C.muted;
+        ctx.font = '600 ' + (n ? 12 : 14) + 'px ' + SANS;
+        ctx.fillText('Delivered', cx, cy - (n ? 22 : 30));
+        ctx.fillStyle = C.ink;
+        ctx.font = '700 ' + (n ? 30 : 40) + 'px ' + SERIF;
+        ctx.fillText(String(s.delivered), cx, cy + (n ? 8 : 10));
+        return;
+      }
+
+      // frozen: soften the network slightly, banner in the middle, counter just below it
+      ctx.save();
+      ctx.fillStyle = 'rgba(241, 244, 249, 0.3)';
+      ctx.fillRect(0, 0, L.W, L.H);
+      var bw = n ? Math.max(120, L.W * 0.42) : Math.min(L.W - 24, 300), bh = n ? 46 : 70;
+      var by = cy - bh / 2 - (n ? 14 : 18);
+      ctx.shadowColor = 'rgba(184, 68, 10, 0.35)';
+      ctx.shadowBlur = 26;
+      ctx.shadowOffsetY = 8;
+      rr(ctx, cx - bw / 2, by, bw, bh, n ? 12 : 16);
+      ctx.fillStyle = C.signal;
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 ' + (n ? 24 : 42) + 'px ' + SERIF;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Deadlock', cx, by + bh / 2 + 2);
+      ctx.textBaseline = 'alphabetic';
+      ctx.font = '600 ' + (n ? 13 : 15) + 'px ' + SANS;
+      ctx.fillStyle = C.ink;
+      ctx.fillText('Delivered ' + s.delivered, cx, by + bh + (n ? 22 : 28));
     }
 
-    return { draw: draw };
+    function destroy() {
+      if (dead) return;
+      dead = true;
+      if (root.removeEventListener) root.removeEventListener('resize', onResize);
+      if (cv.parentNode) cv.parentNode.removeChild(cv);
+    }
+
+    size();
+    return { draw: draw, destroy: destroy, canvas: cv };
   }
 
-  var RingView = { mount: mount, layout: layout, linkSegment: linkSegment, packetPos: packetPos, markerPos: markerPos, palette: palette, RING: RING };
+  var RingView = { mount: mount, describe: describe };
   root.RingView = RingView;
   if (typeof module !== 'undefined' && module.exports) module.exports = RingView;
 })(typeof window !== 'undefined' ? window : globalThis);
