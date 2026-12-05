@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2 The problem | RDMA prep</title>
+<link rel="stylesheet" href="../css/style.css">
+<noscript><style>.static-caption[hidden]{display:block}</style></noscript>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<nav id="site-nav" data-root="../"><noscript><a href="../index.html">Home</a></noscript></nav>
+<header class="page-header"><h1>2 The problem</h1></header>
+<main id="main">
+<p class="intro">Page 1 ended with a catch: RDMA wants a lossless network. This page shows how Ethernet gets there with Priority Flow Control (PFC), and two ways the cure hurts innocent traffic. Part 1, stage 2 of 4.</p>
+
+<section class="story" aria-labelledby="h-lossless">
+  <h2 id="h-lossless">Lossless on purpose</h2>
+  <p>A switch has a finite buffer. If packets arrive faster than they leave, the buffer fills and the switch drops packets, which RDMA NICs handle badly. PFC avoids drops: when a buffer is nearly full, the switch sends a PAUSE frame to the device upstream, which stops sending until the switch says RESUME. Nothing overflows, so nothing is lost.</p>
+  <p>The catch is in the granularity. A PAUSE applies to a whole port (and priority class), not to one flow. Every flow crossing that link is stopped, whether or not it is the one causing the congestion.</p>
+</section>
+
+<div class="read-this"><h3>Read this: pausing per port, and the parking lot</h3><div data-quote="q03"></div></div>
+
+<section class="story" aria-labelledby="h-parking">
+  <h2 id="h-parking">Problem 1: unfairness (the parking lot)</h2>
+  <p>Four senders H1-H4 write to one receiver R through switch T4. Ideally each gets a quarter of the 40 Gbps bottleneck. But PFC shares the bottleneck per ingress port, and H4 has a port to itself while H1-H3 are hashed (ECMP) onto the other ports and have to split them. Try the toggles: when H1-H3 all land on one port, H4 gets about three times as much as each of them.</p>
+</section>
+<section class="card concept-card" id="sim-parking" aria-labelledby="h-sim-parking">
+  <h3 id="h-sim-parking">Parking lot: per-sender throughput</h3>
+  <div class="canvas-wrap" tabindex="0" role="region" aria-label="Parking lot: per-sender throughput simulation canvas (scrolls sideways on narrow screens)"><canvas width="600" height="300" role="img" aria-label="Topology of senders H1 to H4 connected to switch T4 and receiver R. Links into T4 are highlighted as paused. Bars show per-sender throughput, with H4 higher than H1 to H3."></canvas></div>
+  <div class="controls"></div>
+  <p class="status" aria-live="polite"></p>
+  <p class="static-caption" hidden>Static view: H1, H2 and H3 are all hashed onto port P3 of T4, so they share that port, while H4 has port P2 alone. T4 pauses all busy ports, H4 gets about 20 Gbps and H1 to H3 about 6.7 Gbps each. Use the buttons to change the ECMP mapping.</p>
+  <p class="muted">Throughput values are illustrative and anchored to the paper's figures; they are not a measurement.</p>
+</section>
+
+<section class="story" aria-labelledby="h-victimh">
+  <h2 id="h-victimh">Problem 2: the victim flow</h2>
+  <p>PAUSE frames cascade. When T4 is the bottleneck of an incast, it pauses the links into it, which makes the switches behind those links fill up and pause theirs, and so on back to the senders. A flow that merely shares one of those paused links is slowed down even though its own destination is idle. This is head-of-line blocking.</p>
+</section>
+
+<div class="read-this"><h3>Read this: the victim flow</h3><div data-quote="q04"></div></div>
+<section class="card concept-card" id="sim-victim" aria-labelledby="h-sim-victim">
+  <h3 id="h-sim-victim">Victim flow: an innocent sender slows down</h3>
+  <div class="canvas-wrap" tabindex="0" role="region" aria-label="Victim flow: an innocent sender slows down simulation canvas (scrolls sideways on narrow screens)"><canvas width="600" height="300" role="img" aria-label="Topology with switches T1, L1 to L4, T2, T3 and T4. VS under T1 sends to idle VR under T2, while H11 to H14 send to R under T4. Paused links are highlighted, and a bar shows the victim throughput."></canvas></div>
+  <div class="controls"></div>
+  <p class="status" aria-live="polite"></p>
+  <p class="static-caption" hidden>Static view: H11 to H14 are sending to R, so T4 is congested and the paused links run back to T1. The victim flow VS to VR gets 10 Gbps with no senders under T3 and 4.5 Gbps with two (paper Fig. 4(b)); the middle value 7.5 is illustrative. Use the slider to change the number of senders under T3.</p>
+  <p class="muted">Throughput values are illustrative and anchored to the paper's figures; they are not a measurement.</p>
+</section>
+
+<p class="teaser"><strong>What would a better fix look like? That's what the next page lets you try.</strong></p>
+
+<div id="reflect"></div>
+</main>
+<footer class="site-footer">
+  <div class="inner">
+    <p>Based on: Zhu et al., &ldquo;Congestion Control for Large-Scale RDMA Deployments&rdquo;, SIGCOMM 2015.</p>
+    <p>Hu et al., &ldquo;Deadlocks in Datacenter Networks: Why Do They Form, and How to Avoid Them&rdquo;, HotNets 2016.</p>
+  </div>
+</footer>
+<script src="../js/common.js"></script>
+<script src="../js/anim.js"></script>
+<script src="../js/excerpts.js"></script>
+<script src="../js/pfc-problem.js"></script>
+<script>
+Common.mountNav('02-problem');
+Array.prototype.forEach.call(document.querySelectorAll('[data-quote]'), function (slot) {
+  slot.innerHTML = Excerpts.html(slot.getAttribute('data-quote'), '../');
+});
+PfcProblem.start();
+Common.reflection('reflect', [
+  'Why does pausing a port hurt a flow that did nothing wrong? Name the flow in the victim-flow simulation and the link it shares.',
+  'In the parking-lot simulation, why does the ECMP mapping change how much H4 gets compared with H1-H3?',
+  'PFC pauses per port and priority. What property would a flow-control scheme need to avoid both problems on this page?'
+]);
+</script>
+</body>
+</html>

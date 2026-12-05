@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7 Open question | RDMA prep</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<nav id="site-nav" data-root="../"><noscript><a href="../index.html">Home</a></noscript></nav>
+<header class="page-header"><h1>7 Open question</h1></header>
+<main id="main">
+<p class="intro">Page 6 ended with the ring frozen. The routing bug that started it is still there, so the obvious move is to fix it. Part 2, stage 3 of 3.</p>
+
+<section class="card ring-card" aria-labelledby="h-ring">
+  <h2 id="h-ring">Fix the bug</h2>
+  <div class="canvas-wrap"><canvas id="ring-canvas" width="640" height="420" role="img" aria-label="Frozen ring of four switches A, B, D and C, all ring links paused; the text below the picture describes the current state."></canvas></div>
+  <div class="controls" role="group" aria-label="Network and animation controls">
+    <button type="button" id="btn-fix">Fix the routing bug</button>
+    <button type="button" id="ring-pause" class="secondary-btn">Pause</button>
+    <button type="button" id="ring-step" class="secondary-btn">Step</button>
+    <button type="button" id="ring-restart" class="secondary-btn">Restart</button>
+    <span class="slider-ctl"><label for="ring-speed">Speed</label> <input type="range" id="ring-speed" min="2" max="20" step="1" value="8"> <output id="ring-speed-out" for="ring-speed">8 ticks/s</output></span>
+  </div>
+  <p id="ring-msg" class="ring-msg" role="status" aria-live="polite"></p>
+  <p id="ring-status" class="ring-status" aria-live="off">The animation needs JavaScript.</p>
+  <div class="ring-caption">
+    <p><strong>What the animation shows:</strong> the ring from page 6. All four ring links are paused, the buffers sit at the PFC threshold (the switch where PFC fired first holds fewer packets) and the delivered counter is 0. <strong>Fix the routing bug</strong> corrects D&rsquo;s routing table, so D would send its traffic out of the network again, and the animation keeps running.</p>
+  </div>
+  <p class="muted ring-note">Pedagogical model, not packet-accurate: buffers hold whole packets, each link moves at most one packet per tick, and a switch releases PAUSE once its buffer has drained to 3 packets. Read the picture, not the numbers.</p>
+</section>
+
+<p id="fix-caption" class="fix-caption" hidden>Fixing the bug did not bring the network back.</p>
+
+<div class="read-this" id="after-fix-quote" hidden><h3>Read this: after the fix</h3><div data-quote="q11"></div></div>
+
+<section class="card open-question" aria-labelledby="h-open">
+  <h2 id="h-open">The open question</h2>
+  <p class="question">The loop exists and you can&rsquo;t always remove every cycle in a real datacenter. How would you configure the network so that this never happens? Write your ideas below; we will discuss in class.</p>
+  <label for="open-answer">My ideas</label>
+  <textarea id="open-answer" rows="12"></textarea>
+  <p class="muted no-print">Your text stays in this browser tab. Nothing is saved or sent anywhere.</p>
+</section>
+
+<div id="reflect"></div>
+</main>
+<footer class="site-footer">
+  <div class="inner">
+    <p>Based on: Zhu et al., &ldquo;Congestion Control for Large-Scale RDMA Deployments&rdquo;, SIGCOMM 2015.</p>
+    <p>Hu et al., &ldquo;Deadlocks in Datacenter Networks: Why Do They Form, and How to Avoid Them&rdquo;, HotNets 2016.</p>
+  </div>
+</footer>
+<script src="../js/common.js"></script>
+<script src="../js/anim.js"></script>
+<script src="../js/excerpts.js"></script>
+<script src="../js/ring-sim.js"></script>
+<script src="../js/ring-view.js"></script>
+<script src="../js/ring-page.js"></script>
+<script>
+Common.mountNav('07-open-question');
+document.querySelectorAll('[data-quote]').forEach(function (slot) {
+  slot.innerHTML = Excerpts.html(slot.getAttribute('data-quote'), '../');
+});
+RingPage.openQuestion();
+Common.reflection('reflect', [
+  'What is each switch waiting for in the frozen ring?',
+  'What are the costs of your idea?'
+]);
+</script>
+</body>
+</html>

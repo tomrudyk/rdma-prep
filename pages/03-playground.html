@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3 Playground | RDMA prep</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<nav id="site-nav" data-root="../"><noscript><a href="../index.html">Home</a></noscript></nav>
+<header class="page-header"><h1>3 Playground</h1></header>
+<main id="main" class="wide">
+<p class="intro">Page 2 ended by asking for a better fix than PFC alone. DCQCN is one: senders slow down when switches mark packets (ECN), so queues stay short and PFC rarely fires. Here you choose the settings and watch what happens. This is a fluid model of the paper's equations, not a packet-level experiment. Part 1, stage 3 of 4.</p>
+
+<section class="card pg-challenge" aria-labelledby="h-challenge">
+  <h2 id="h-challenge">Challenge</h2>
+  <p><strong>Find settings so PFC fires &lt;1% of the time and the flows are within 2 Gbps of each other.</strong></p>
+  <p class="pg-verdict" id="pg-challenge-status" role="status" aria-live="polite">Waiting for the first run&hellip;</p>
+</section>
+
+<p id="pg-nojs" class="static-caption">This page needs JavaScript. Without it: with DCTCP-like settings (Kmin = Kmax = 40 KB, g = 1/16, timer 1500 &micro;s, byte counter 0.15 MB, 2 senders) PFC fires about 15% of the time and the two flows end up far apart, about 38 and 1 Gbps.</p>
+
+<div id="pg-app" class="pg-app" hidden>
+  <section class="card pg-controls-card" aria-labelledby="h-controls">
+    <h2 id="h-controls">Settings</h2>
+    <div class="pg-presets">
+      <button type="button" id="pg-preset-strawman" class="secondary-btn">Strawman (DCTCP-like)</button>
+      <button type="button" id="pg-reset" class="secondary-btn">Reset to the start</button>
+      <span id="pg-computing" class="pg-computing" role="status" hidden>computing&hellip;</span>
+    </div>
+    <p class="muted pg-start-note">The start is the strawman: DCTCP-like on/off marking at 40 KB with the values shown below. Everything runs for 200 ms; flow 1 starts at line rate (40 Gbps) and the others at 0.</p>
+    <div id="pg-controls"></div>
+    <ul id="pg-warnings" class="pg-warnings" role="status" aria-live="polite" aria-label="Notes from the model" hidden></ul>
+  </section>
+
+  <section class="pg-results" aria-labelledby="h-results">
+    <h2 id="h-results">Result</h2>
+    <div class="pg-badges" aria-live="polite">
+      <span id="pg-badge-pfc" class="pg-badge"></span>
+      <span id="pg-badge-fair" class="pg-badge"></span>
+      <span id="pg-badge-queue" class="pg-badge"></span>
+    </div>
+    <p id="pg-limit-caption" class="pg-limit" hidden><strong>Model limitation, not an experiment result.</strong> With the paper&rsquo;s parameters this fluid model does not settle at very large incast: the queue swings instead of reaching a steady value. The paper&rsquo;s Fig. 12b differs. This is a limit of the fluid model itself, so do not read this run as the paper&rsquo;s result.</p>
+    <div class="card pg-chart">
+      <h3>Per-flow throughput</h3>
+      <div class="canvas-wrap"><canvas id="pg-chart-rate" role="img" aria-label="Per-flow throughput over time"></canvas></div>
+      <ul id="pg-legend-rate" class="pg-legend"></ul>
+    </div>
+    <div class="card pg-chart">
+      <h3>Queue length at the bottleneck</h3>
+      <div class="canvas-wrap"><canvas id="pg-chart-queue" role="img" aria-label="Bottleneck queue over time"></canvas></div>
+      <ul id="pg-legend-queue" class="pg-legend"></ul>
+    </div>
+    <p id="pg-summary" class="muted"></p>
+    <p class="muted">PFC is not part of the model&rsquo;s dynamics: the PFC badge reports how long the queue would have been above tPFC. Each flow is assumed to arrive on its own ingress port and to hold a share of the queue in proportion to its rate. Fairness is the largest difference between the flows&rsquo; average rates over the last 20 ms.</p>
+  </section>
+</div>
+
+<section class="story" aria-labelledby="h-try">
+  <h2 id="h-try">Things to try</h2>
+  <ol class="pg-try">
+    <li><strong>Timer and byte counter.</strong> Change the rate-increase timer and the byte counter, one at a time and then together. Compare who wins the bandwidth and how the queue behaves.</li>
+    <li><strong>Cut-off versus ramp.</strong> Compare cut-off marking (Kmin = Kmax) with a ramp between Kmin and Kmax. What changes in the queue and in the PFC badge?</li>
+    <li><strong>Number of senders.</strong> Change N and see which of your settings keep working and which stop.</li>
+  </ol>
+</section>
+
+<div id="reflect"></div>
+</main>
+<footer class="site-footer">
+  <div class="inner">
+    <p>Based on: Zhu et al., &ldquo;Congestion Control for Large-Scale RDMA Deployments&rdquo;, SIGCOMM 2015.</p>
+    <p>Hu et al., &ldquo;Deadlocks in Datacenter Networks: Why Do They Form, and How to Avoid Them&rdquo;, HotNets 2016.</p>
+  </div>
+</footer>
+<script src="../js/common.js"></script>
+<script src="../js/anim.js"></script>
+<script src="../js/fluid-model.js"></script>
+<script src="../js/playground.js"></script>
+<script>
+Common.mountNav('03-playground');
+Playground.start();
+Common.reflection('reflect', [
+  'Which single setting made the biggest difference to how often PFC fires, and why do you think it matters?',
+  'You made flows fair. What did the senders have to do differently, and how did the queue show it?',
+  'What would you worry about if the number of senders were ten times larger than the largest you tried here?'
+]);
+</script>
+</body>
+</html>
