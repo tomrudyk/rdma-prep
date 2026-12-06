@@ -13,7 +13,7 @@ Page = PDF page index (1-based) / printed page number.
 | q06 | DCQCN | 4 | 526 | Sec. 3.1, RP algorithm, Eq. (1) |
 | q07 | DCQCN | 6 | 528 | Sec. 4, ECN before PFC, t_ECN |
 | q08 | DCQCN | 10 | 532 | Sec. 6.2, PAUSE counts (6 million vs 3000) |
-| q09 | Hu et al., Deadlocks in Datacenter Networks, HotNets-XV 2016 | 1 | 92 | Sec. 1, RoCE needs PFC; PFC pausing |
+| q09 | DCQCN (Zhu et al., SIGCOMM 2015) | 2 | 524 | Sec. 1, RoCEv2 needs a lossless network; PFC pauses the upstream device |
 | q10 | Deadlock paper | 1 | 92 | Sec. 1, CBD definition and Fig. 1 |
 | q11 | Deadlock paper | 1 | 92 | Sec. 1, deadlocks do not automatically break |
 | q12 | Deadlock paper | 2 | 93 | Sec. 2, paused links form a cycle |
