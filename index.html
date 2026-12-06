@@ -8,6 +8,35 @@
 <link rel="stylesheet" href="css/book.css">
 </head>
 <body>
+<section id="intro" class="intro" aria-labelledby="intro-title" hidden>
+  <div class="intro-inner">
+    <h1 id="intro-title" class="intro-title" tabindex="-1">RDMA in the datacenter</h1>
+    <p class="intro-lead">A short, hands-on warm-up before the lecture. Two papers, one story: how to run a network that never drops a packet, and what can go wrong when it does.</p>
+
+    <div class="intro-papers">
+      <article class="paper-card paper-card-1">
+        <p class="paper-card-part">Part 1</p>
+        <h2 class="paper-card-title">Congestion Control for Large-Scale RDMA Deployments</h2>
+        <p class="paper-card-by">Zhu et al., SIGCOMM 2015</p>
+        <p class="paper-card-deal">RDMA needs a network that never drops packets, and the PAUSE message that makes this possible is blunt: it stops innocent flows too. The paper adds an early slow-down warning, called DCQCN, so senders ease off before PAUSE is needed.</p>
+        <p class="paper-card-do">You will play with a switch, try to stop the pile-up yourself, and see what the paper does.</p>
+      </article>
+      <article class="paper-card paper-card-2">
+        <p class="paper-card-part">Part 2</p>
+        <h2 class="paper-card-title">Deadlocks in Datacenter Networks: Why Do They Form, and How to Avoid Them</h2>
+        <p class="paper-card-by">Hu et al., HotNets 2016</p>
+        <p class="paper-card-deal">A lossless network can freeze for good. When packets go round a loop of switches and every buffer waits on the next, nothing moves. The paper asks why this happens and how to avoid it.</p>
+        <p class="paper-card-do">You will break a routing table and watch the loop fill up.</p>
+      </article>
+    </div>
+
+    <div class="intro-go">
+      <button type="button" id="btn-start" class="btn-next btn-start">Start</button>
+      <p class="intro-meta">About 50 minutes &middot; 9 short steps &middot; use Next and Back, or the arrow keys</p>
+    </div>
+  </div>
+</section>
+
 <div class="book">
   <header class="book-head">
     <div class="head-row">

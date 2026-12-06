@@ -15,6 +15,7 @@
       var s = root.sessionStorage;
       if (!s) return null;
       if (op === 'get') return s.getItem(KEY);
+      if (op === 'clear') { s.removeItem(KEY); return null; }
       s.setItem(KEY, String(value));
     } catch (e) { /* storage blocked (private mode, file:// rules): keep going in memory */ }
     return null;
@@ -37,6 +38,7 @@
     var partLabel = $('part-label'), metaStep = $('meta-step'), metaMin = $('meta-min'), metaLeft = $('meta-left');
     var progress = $('progress');
     var motion = prefersMotion();
+    var intro = $('intro'), startBtn = $('btn-start');
 
     // Progress: one segment per step, width proportional to its minutes, a wider gap between parts.
     // Purely visual: no handlers, not focusable.
@@ -75,7 +77,7 @@
         seg.classList.toggle('is-done', i < st.index);
         seg.classList.toggle('is-current', i === st.index);
       });
-      back.disabled = st.atStart;
+      back.disabled = false;   // Back on step 1 returns to the intro page
       var locked = !st.gateOpen;
       // A locked Next stays focusable (aria-disabled) so pressing it points at the hint.
       next.disabled = st.atEnd;
@@ -157,8 +159,34 @@
       store('set', engine.state().index);
     }
 
+    function showIntro() {
+      leave();
+      token += 1;
+      stage.replaceChildren();
+      store('clear');
+      engine.resume(0);
+      doc.body.setAttribute('data-view', 'intro');
+      intro.hidden = false;
+      root.scrollTo(0, 0);
+      var h = $('intro-title');
+      if (h) h.focus({ preventScroll: true });
+    }
+
+    function enterBook(direction) {
+      intro.hidden = true;
+      doc.body.setAttribute('data-view', 'book');
+      render(direction);
+      root.scrollTo(0, 0);
+      var h = doc.getElementById('step-title');
+      if (h) h.focus({ preventScroll: true });
+    }
+
+    function onIntro() { return doc.body.getAttribute('data-view') === 'intro'; }
+
     function go(dir) {
       if (busy) return false;
+      if (onIntro()) { if (dir === 'forward') enterBook('forward'); return dir === 'forward'; }
+      if (dir === 'back' && engine.state().atStart) { showIntro(); return true; }
       busy = true;
       var moved = false;
       try {
@@ -177,6 +205,7 @@
       return moved;
     }
 
+    startBtn.addEventListener('click', function () { go('forward'); });
     next.addEventListener('click', function () { go('forward'); });
     back.addEventListener('click', function () { go('back'); });
 
@@ -189,7 +218,9 @@
       go(e.key === 'ArrowRight' ? 'forward' : 'back');
     });
 
-    render(null);
+    // A reader who refreshes mid-book keeps their place; a first visit opens on the intro page.
+    if (store('get') === null) showIntro();
+    else enterBook(null);
   }
 
   if (root.document) {

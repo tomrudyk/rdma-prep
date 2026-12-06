@@ -21,10 +21,12 @@
       text(el, 'Datacenters need 40 Gbps or more, delays under 10 microseconds per hop, and very little CPU time. TCP burns a lot of CPU and is slow. RDMA lets the network card move data directly.');
       el.appendChild(U.chip('RDMA', 'Remote Direct Memory Access: the network card copies data straight into the memory of another machine, without the CPU.'));
       var bars = anims().compareBars(el, [
-        { title: 'CPU used to move data', items: [
+        { title: 'CPU used to move data', max: 100,
+          axis: [{ at: 0, label: '0%' }, { at: 50, label: '50%' }, { at: 100, label: '100% of the CPU' }], items: [
           { label: 'TCP', value: 20, text: 'over 20%', tone: 'navy' },
           { label: 'RDMA', value: 3, text: 'under 3%', tone: 'ink' }] },
-        { title: 'Latency for a 2 KB message', items: [
+        { title: 'Latency for a 2 KB message', max: 50,
+          axis: [{ at: 0, label: '0' }, { at: 25, label: '25 \u00b5s' }, { at: 50, label: '50 \u00b5s' }], items: [
           { label: 'TCP', value: 25.4, text: '25.4 \u00b5s', tone: 'navy' },
           { label: 'RDMA', value: 1.7, text: '1.7 \u00b5s', tone: 'ink' }] },
       ]);
@@ -95,7 +97,7 @@
     id: 's3-pause', part: 1, minutes: 5, title: 'PAUSE hits the whole port',
     render: function (el, api) {
       var U = ui();
-      text(el, 'Four senders share one switch port. Press Congest and watch the queue. When it gets too full, PAUSE stops everyone on the port, including flows that did nothing wrong. Look at the little speed bar next to each sender.');
+      text(el, 'Four senders share one switch port. Press Congest and watch the queue. When it gets too full, PAUSE stops everyone on the port, including flows that did nothing wrong. The bar in each sender box shows its speed.');
       var game = gv().mount(el, { config: { signal: false, senders: 4 }, controls: [], congest: true, motion: api.motion });
       el.appendChild(U.thinkQuestion('Is this fair?'));
       el.appendChild(U.paper('q03'));
@@ -107,7 +109,7 @@
     id: 's4-victim', part: 1, minutes: 4, title: 'Innocent flows suffer',
     render: function (el, api) {
       var U = ui();
-      text(el, 'The bottom flow takes its own path and never touches the jammed queue, but it enters the same switch port. Press Congest and watch what happens to the bottom flow.');
+      text(el, 'The bottom flow takes its own path and never touches the jammed queue, but it enters the same switch port. Press Congest and watch the speed bar of the bottom flow.');
       var game = gv().mount(el, { config: { signal: false, senders: 4 }, controls: [], congest: true, victim: true, motion: api.motion });
       el.appendChild(U.thinkQuestion('Why did an innocent flow slow down?'));
       el.appendChild(U.paper('q04'));
@@ -120,7 +122,7 @@
     render: function (el, api) {
       var U = ui(), G = gv();
       var HINT = 'Try the slow-down switch, then let it run';
-      text(el, 'Now you are in charge. You can turn a slow-down signal on or off, choose when the warning is sent, and change the number of senders. Watch the PAUSE counter.');
+      text(el, 'Now you are in charge. You can turn a slow-down signal on or off, choose when the warning is sent, and change the number of senders. Watch the PAUSE counter. The slow-down signal makes a sender that sends too much slow itself down.');
       api.setHint(HINT);
       var start = loadSettings();
       // A signal that is already on when the step opens counts as the switch-on.

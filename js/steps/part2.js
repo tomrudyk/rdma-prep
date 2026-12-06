@@ -166,11 +166,9 @@
       status = U.el('p', 'toy-status', 'Packets enter at A and leave the network at D. Press “Break D’s routing”.');
       status.setAttribute('aria-live', 'polite');
       el.lastChild.appendChild(status);
-      var cap = U.caption(api.motion ? 'Teaching model, not a measurement.'
-        : 'Teaching model, not a measurement. Animation is off: use Play or Step. With D broken, the packets go round A, B, C, D and back to A, and the buffers rise.');
-      el.lastChild.appendChild(cap);
+      if (!api.motion) el.lastChild.appendChild(U.caption('Animation is off: use Play or Step. With D broken, the packets go round A, B, C, D and back to A, and the buffers rise.'));
 
-      el.appendChild(U.thinkQuestion('Where do the packets go now?'));
+      el.appendChild(U.thinkQuestion('What error may occur in this scenario?'));
       return function () { toy.destroy(); };
     },
   });
@@ -201,17 +199,16 @@
       again = button('Watch again');
       again.addEventListener('click', function () {
         showEnd(false);
-        if (!api.motion) cap.textContent = 'Teaching model, not a measurement. Animation is off: use Play or Step.';
+        if (cap) cap.textContent = 'Animation is off: use Play or Step.';
         toy.set(begin);
         if (api.motion) toy.play();
       });
       toy.row.appendChild(again);
 
-      var cap = U.caption(api.motion ? 'Teaching model, not a measurement.'
-        : 'Teaching model, not a measurement. Animation is off, so you see the end state. Press “Watch again”, then Step or Play, to see how it got there.');
-      el.lastChild.appendChild(cap);
+      var cap = api.motion ? null : U.caption('Animation is off, so you see the end state. Press “Watch again”, then Step or Play, to see how it got there.');
+      if (cap) el.lastChild.appendChild(cap);
 
-      closing = text(el, 'Why does this happen? We will see it in class.', 'step-text closing');
+      closing = text(el, 'In class we will see how to avoid this.', 'step-text closing');
       closing.setAttribute('aria-live', 'polite');
 
       if (api.motion) showEnd(false);

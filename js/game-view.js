@@ -162,7 +162,7 @@
     }
 
     var settingsBox = U.el('div', 'game-settings');
-    var congestBtn = null, signalBtn = null, signalStateEl = null, warnBtns = {}, sendBtns = {};
+    var congestBtn = null, signalBtn = null, signalStateEl = null, warnBtns = {}, sendBtns = {}, warnGroup = null, warnHint = null;
 
     if (congestMode) {
       congestBtn = btn('Congest', 'toy-btn-primary game-congest');
@@ -194,11 +194,15 @@
       ['low', 'mid', 'high'].forEach(function (k) {
         var b = btn(WARN_LABEL[k], 'game-opt');
         b.addEventListener('click', function () {
+          if (!state.config.signal) return;   // the warning level only exists while the signal is on
           state = G.setConfig(state, { warn: k });
           changed();
         });
         warnBtns[k] = b; gw.row.appendChild(b);
       });
+      warnGroup = gw.g;
+      warnHint = U.el('span', 'ctl-hint', 'Turn the slow-down signal on first');
+      gw.g.appendChild(warnHint);
       settingsBox.appendChild(gw.g);
     }
     if (has('senders')) {
@@ -223,11 +227,21 @@
     runRow.appendChild(playBtn); runRow.appendChild(stepBtn); runRow.appendChild(speedBtn);
     box.appendChild(runRow);
 
-    var cap = U.caption(motion ? 'Teaching model, not a measurement.'
-      : 'Teaching model, not a measurement. Animation is off: use Play or Step.');
-    box.appendChild(cap);
-    var legend = has('signal') ? U.caption('Orange marks and arrows appear only while the slow-down signal is on.') : null;
-    if (legend) box.appendChild(legend);
+    if (!motion) box.appendChild(U.caption('Animation is off: use Play or Step.'));
+    var legend = U.el('div', 'game-legend');
+    var barKey = U.el('p', 'legend-line');
+    barKey.appendChild(U.el('span', 'legend-swatch legend-bar', ''));
+    barKey.appendChild(U.el('span', 'legend-text', victim
+      ? 'The bar in each sender box is its speed: full bar = running at full speed, short bar = held back.'
+      : 'The bar in each sender box is its speed: full bar = it gets its fair share of the link, short bar = it is held back.'));
+    legend.appendChild(barKey);
+    if (has('signal')) {
+      var warnKey = U.el('p', 'legend-line');
+      warnKey.appendChild(U.el('span', 'legend-swatch legend-warn', ''));
+      warnKey.appendChild(U.el('span', 'legend-text', 'Slow-down signal on: the switch marks packets (orange dots) once its queue passes the warn line. The sender that sent them gets a \u201cSlow down!\u201d warning and halves its speed. The more a sender sends, the more of its packets are marked.'));
+      legend.appendChild(warnKey);
+    }
+    box.appendChild(legend);
     container.appendChild(box);
 
     // ----- sizing -----
@@ -298,6 +312,8 @@
           ctx.moveTo(sx2 - 4, yy); ctx.lineTo(sx1 + 8, yy); ctx.stroke();
           if (ctx.setLineDash) ctx.setLineDash([]);
           arrowHead(ctx, sx1 + 2, yy, -1, 7, C.signal);
+          ctx.fillStyle = C.signalDeep; ctx.font = '700 ' + (narrow ? 10 : 11) + 'px ' + SANS; ctx.textAlign = 'left';
+          ctx.fillText(narrow ? 'Slow!' : 'Slow down!', sx1 + 10, yy + 9);
           ctx.globalAlpha = 1;
         }
       }
@@ -305,14 +321,21 @@
       // senders
       for (i = 0; i < n; i++) {
         var by = laneY(i) - L.boxH / 2;
+        var warned = (flash[i] || 0) > 0;
+        var hot = s.paused || warned;
         rr(ctx, 4, by, L.sbw, L.boxH, 7);
-        ctx.fillStyle = s.paused ? C.signalSoft : C.mist; ctx.fill();
-        ctx.lineWidth = 1.5; ctx.strokeStyle = s.paused ? C.signal : C.line; ctx.stroke();
+        ctx.fillStyle = hot ? C.signalSoft : C.mist; ctx.fill();
+        ctx.lineWidth = warned ? 2.5 : 1.5; ctx.strokeStyle = hot ? C.signal : C.line; ctx.stroke();
         ctx.fillStyle = C.ink; ctx.font = '700 ' + (narrow ? 11 : 12) + 'px ' + SANS; ctx.textAlign = 'left';
         ctx.fillText(narrow ? 'S' + (i + 1) : 'Sender ' + (i + 1), 10, by + 9);
+        if (!narrow) {
+          ctx.fillStyle = hot ? C.signalDeep : C.muted; ctx.font = '700 11px ' + SANS; ctx.textAlign = 'right';
+          ctx.fillText(Math.round(bars[i] * 100) + '%', L.sbw - 2, by + 9);
+          ctx.textAlign = 'left';
+        }
         var bw = L.sbw - 12, bx = 10, bby = by + L.boxH - 9;
         ctx.fillStyle = C.mist2; rr(ctx, bx, bby, bw, 5, 2.5); ctx.fill();
-        if (bars[i] > 0.02) { ctx.fillStyle = s.paused ? C.signal : C.ink; rr(ctx, bx, bby, Math.max(5, bw * bars[i]), 5, 2.5); ctx.fill(); }
+        if (bars[i] > 0.02) { ctx.fillStyle = hot ? C.signal : C.ink; rr(ctx, bx, bby, Math.max(5, bw * bars[i]), 5, 2.5); ctx.fill(); }
       }
 
       // switch with queue meter
@@ -437,7 +460,12 @@
         signalStateEl.textContent = on ? 'ON' : 'OFF';
         signalBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
       }
-      Object.keys(warnBtns).forEach(function (k) { warnBtns[k].setAttribute('aria-pressed', state.config.warn === k ? 'true' : 'false'); });
+      Object.keys(warnBtns).forEach(function (k) {
+        warnBtns[k].setAttribute('aria-pressed', state.config.warn === k ? 'true' : 'false');
+        warnBtns[k].disabled = !state.config.signal;
+      });
+      if (warnGroup) warnGroup.className = 'ctl ctl-warn' + (state.config.signal ? '' : ' is-off');
+      if (warnHint) warnHint.hidden = !!state.config.signal;
       Object.keys(sendBtns).forEach(function (k) { sendBtns[k].setAttribute('aria-pressed', state.config.senders === Number(k) ? 'true' : 'false'); });
       if (congestBtn) {
         congestBtn.textContent = congesting ? 'Stop the flows' : 'Congest';

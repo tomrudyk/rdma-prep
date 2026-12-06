@@ -24,8 +24,9 @@
     rows.forEach(function (row) {
       var g = U.el('div', 'cmp-group');
       g.appendChild(U.el('p', 'cmp-title', row.title));
-      var max = 0;
-      row.items.forEach(function (it) { if (it.value > max) max = it.value; });
+      // A fixed axis (row.max) keeps the bars honest: nothing is stretched to 100% just for being the biggest.
+      var max = Number(row.max) > 0 ? Number(row.max) : 0;
+      if (!max) row.items.forEach(function (it) { if (it.value > max) max = it.value; });
       row.items.forEach(function (it) {
         var line = U.el('div', 'cmp-row');
         line.appendChild(U.el('span', 'cmp-label', it.label));
@@ -38,9 +39,22 @@
         line.appendChild(U.el('span', 'cmp-value', it.text));
         g.appendChild(line);
       });
+      if (row.axis) {
+        var ax = U.el('div', 'cmp-axis');
+        ax.appendChild(U.el('span', 'cmp-axis-gap', ''));
+        var ruler = U.el('div', 'cmp-ruler');
+        row.axis.forEach(function (t) {
+          var tick = U.el('span', 'cmp-tick', t.label);
+          tick.style.left = Math.round(t.at / max * 100) + '%';
+          ruler.appendChild(tick);
+        });
+        ax.appendChild(ruler);
+        ax.appendChild(U.el('span', 'cmp-axis-gap', ''));
+        g.appendChild(ax);
+      }
       box.appendChild(g);
     });
-    box.appendChild(U.caption('Values from the paper (Sec. 2.1). Approximately to scale.'));
+    box.appendChild(U.caption('Values from the paper (Sec. 2.1), drawn on the scale shown under each pair.'));
     container.appendChild(box);
     return { destroy: function () { if (box.parentNode) box.parentNode.removeChild(box); } };
   }
@@ -117,8 +131,7 @@
     var status = U.el('p', 'toy-status', '');
     status.setAttribute('role', 'status');
     box.appendChild(status);
-    box.appendChild(U.caption(motion ? 'Teaching model, not a measurement.'
-      : 'Teaching model, not a measurement. Animation is off: use Play or Step.'));
+    if (!motion) box.appendChild(U.caption('Animation is off: use Play or Step.'));
     container.appendChild(box);
 
     var s = ecnCreate(), acc = 0, dead = false, lastMsg = '', lastMsgAt = 0, force = true;
