@@ -21,9 +21,9 @@
   var TICK = 1 / 15;          // seconds per game tick at 1x
   var STEP_TICKS = 10;        // one press of Step
   var BAR_WINDOW = 600;       // ticks used for the speed bars (same window as the verdict's fairness)
-  var GATE_TICKS = 300;
+  var GATE_TICKS = 150;   // about 40 s at Slow, which is the default speed
   var WARN_LABEL = { low: 'Early', mid: 'Middle', high: 'Late' };
-  var SPEEDS = [{ key: 'slow', label: 'Slow', v: 0.35 }, { key: 'normal', label: 'Normal', v: 1 }, { key: 'fast', label: 'Fast', v: 2 }];
+  var SPEEDS = [{ key: 'slow', label: 'Slow', v: 0.25 }, { key: 'normal', label: 'Normal', v: 0.6 }, { key: 'fast', label: 'Fast', v: 1.5 }];
   var FLASH = 1.6;            // seconds a slow-down warning stays on screen (long enough to follow it)
 
   function game() { return typeof root.Game !== 'undefined' ? root.Game : require('./game.js').Game; }
@@ -100,7 +100,7 @@
 
     var state = G.create(cfg);
     var congesting = !congestMode;      // without a Congest button the flows run from the start
-    var speedIdx = Math.max(0, SPEEDS.map(function (x) { return x.key; }).indexOf(o.speed || 'normal')), speed = SPEEDS[speedIdx].v, dead = false, acc = 0, vSpeed = 1, vPhase = 0, vPaused = false;
+    var speedIdx = Math.max(0, SPEEDS.map(function (x) { return x.key; }).indexOf(o.speed || 'slow')), speed = SPEEDS[speedIdx].v, dead = false, acc = 0, vSpeed = 1, vPhase = 0, vPaused = false;
     var flash = [], lastVerdict = '', lastPauseCount = 0;
 
     function emit(type, extra) {
@@ -375,7 +375,8 @@
       ctx.fillStyle = C.paper; ctx.fill();
       ctx.lineWidth = 2.5; ctx.strokeStyle = s.paused ? C.signal : C.ink; ctx.stroke();
       ctx.fillStyle = C.ink; ctx.font = '700 ' + (narrow ? 12 : 14) + 'px ' + SANS; ctx.textAlign = 'center';
-      var mh = Math.max(30, yBot - yTop - 52);
+      var mBot = victim ? laneY(n) + L.boxH / 2 : yBot;   // with an innocent flow, the buffer column reaches its lane too
+      var mh = Math.max(30, mBot - yTop - 52);
       var mw = narrow ? 24 : 34, mx = narrow ? L.swx + (L.sww - mw) / 2 : L.swx + 14, my = yTop + 22;
       ctx.fillText('Switch', L.swx + L.sww / 2, yTop + 8);
       var fillFrac = s.capacity > 0 ? Math.max(0, Math.min(1, s.queue / s.capacity)) : 0;
@@ -459,6 +460,12 @@
         ctx.fillText(narrow ? 'Recv 2' : 'Receiver 2', L.rcx + L.rcw / 2, vy);
         ctx.fillStyle = C.muted; ctx.font = '600 ' + (narrow ? 10 : 11) + 'px ' + SANS;
         ctx.fillText(narrow ? 'own path' : 'no jam here', (ox1 + L.rcx) / 2, vy - (narrow ? 10 : 12));
+      }
+
+      // the innocent flow's packets sit in the same buffer column as the other senders'
+      if (victim && !narrow) {
+        ctx.fillStyle = C.ink; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'left';
+        ctx.fillText('same buffer', mx + mw + 9, laneY(n));
       }
 
       // PAUSE sign

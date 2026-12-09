@@ -6,7 +6,7 @@
   //   Animations.ecnFlow(container, {motion})  switch marks, receiver sends CNP, sender slows then recovers
   // ecnCreate / ecnStep are pure and DOM-free (used by tests).
 
-  var QMAX = 20, MARK_AT = 12, PAUSE_AT = 18, HOP = 3, CNP_GAP = 4, TICK = 0.18;
+  var QMAX = 20, MARK_AT = 12, PAUSE_AT = 18, HOP = 3, CNP_GAP = 4, TICK = 0.35;
   var C = {
     paper: '#ffffff', ink: '#0b1f4b', text: '#1b2745', muted: '#56637f', mist: '#f1f4f9', mist2: '#e4e9f2',
     line: '#c9d3e3', signal: '#e8590c', signalDeep: '#b8440a', signalSoft: '#fff1e8',

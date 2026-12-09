@@ -138,15 +138,15 @@
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
-      text(el, 'The bottom flow takes its own path and never touches the jammed buffer, but it enters the same switch port. Press Congest and watch its speed bar. When the port is paused, this flow waits behind a jam that has nothing to do with it.');
+      text(el, 'The bottom flow goes to a different receiver, so it adds nothing to the jam. But its packets wait in the same input buffer as the others. Press Congest and watch its speed bar. When the buffer fills, PAUSE stops the whole port, including this flow.');
       el.appendChild(U.chip('Head-of-line blocking', 'a flow is held up by a jam it is not part of, because it shares the same port or queue.'));
       var game = gv().mount(el, { config: { signal: false, senders: 4 }, controls: [], congest: true, victim: true, buffers: true, motion: api.motion });
       el.appendChild(U.quiz({
         id: 's4', question: 'Why did the innocent flow slow down?',
         options: [
-          { text: 'Its own path was congested.', why: 'The picture shows its path is empty. The jam is somewhere else.' },
-          { text: 'PAUSE stops the whole port, and this flow uses that port: head-of-line blocking.', correct: true, why: 'PAUSE cannot tell flows apart, so a flow that is not part of the jam is stopped with the rest.' },
-          { text: 'The receiver told it to slow down.', why: 'No receiver is involved here. The only signal is PAUSE from the switch.' },
+          { text: 'Its own path to Receiver 2 was congested.', why: 'The picture shows its path to Receiver 2 is empty. The jam is on the way to Receiver 1.' },
+          { text: 'It shares the same input buffer and port, so PAUSE stops it too: head-of-line blocking.', correct: true, why: 'PAUSE cannot tell flows apart, so a flow that is not part of the jam is stopped with the rest.' },
+          { text: 'Receiver 2 told it to slow down.', why: 'Receiver 2 is not involved. The only signal is PAUSE from the switch.' },
         ],
         onSolved: function () { done('quiz'); },
       }));

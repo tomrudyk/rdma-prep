@@ -141,7 +141,7 @@
 
       var toy = ringToy(el, api, {
         state: start,
-        tick: 0.3,
+        tick: 0.55,
         advance: function (s) {
           var n = R.step(s);
           if (s.routingBug && anyPaused(n)) return null;
@@ -202,7 +202,7 @@
 
       var toy = ringToy(el, api, {
         state: api.motion ? begin : frozenState(begin),
-        tick: 0.17,
+        tick: 0.3,
         advance: function (s) { return R.isFrozen(s) ? null : R.step(s); },
         onStop: function () { showEnd(true); },
       });
