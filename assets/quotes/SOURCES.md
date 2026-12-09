@@ -17,5 +17,6 @@ Page = PDF page index (1-based) / printed page number.
 | q10 | Deadlock paper | 1 | 92 | Sec. 1, CBD definition and Fig. 1 |
 | q11 | Deadlock paper | 1 | 92 | Sec. 1, deadlocks do not automatically break |
 | q12 | Deadlock paper | 2 | 93 | Sec. 2, paused links form a cycle |
+| q13 | DCQCN | 4 | 526 | Sec. 3.1, CP marks above a threshold; CNP is per flow |
 
 Regenerate: `.venv/bin/python tools/crop_quotes.py` (PDFs expected in the parent folder of the repo; not copied here).

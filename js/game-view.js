@@ -23,6 +23,8 @@
   var BAR_WINDOW = 600;       // ticks used for the speed bars (same window as the verdict's fairness)
   var GATE_TICKS = 300;
   var WARN_LABEL = { low: 'Early', mid: 'Middle', high: 'Late' };
+  var SPEEDS = [{ key: 'slow', label: 'Slow', v: 0.35 }, { key: 'normal', label: 'Normal', v: 1 }, { key: 'fast', label: 'Fast', v: 2 }];
+  var FLASH = 1.6;            // seconds a slow-down warning stays on screen (long enough to follow it)
 
   function game() { return typeof root.Game !== 'undefined' ? root.Game : require('./game.js').Game; }
   function ui() { return typeof root.UI !== 'undefined' ? root.UI : require('./ui.js'); }
@@ -92,13 +94,13 @@
     var motion = !!o.motion;
     var controls = Array.isArray(o.controls) ? o.controls : [];
     var cfg = o.config && typeof o.config === 'object' ? o.config : {};
-    var victim = !!o.victim, congestMode = !!o.congest;
+    var victim = !!o.victim, congestMode = !!o.congest, bufs = !!o.buffers;   // bufs: label the input buffer and draw data / PAUSE arrows
     var onEvent = typeof o.onEvent === 'function' ? o.onEvent : null;
     var has = function (k) { return controls.indexOf(k) >= 0; };
 
     var state = G.create(cfg);
     var congesting = !congestMode;      // without a Congest button the flows run from the start
-    var speed = 1, dead = false, acc = 0, vSpeed = 1, vPhase = 0, vPaused = false;
+    var speedIdx = Math.max(0, SPEEDS.map(function (x) { return x.key; }).indexOf(o.speed || 'normal')), speed = SPEEDS[speedIdx].v, dead = false, acc = 0, vSpeed = 1, vPhase = 0, vPaused = false;
     var flash = [], lastVerdict = '', lastPauseCount = 0;
 
     function emit(type, extra) {
@@ -111,6 +113,14 @@
     }
     function setRates(v) {
       state.senders.forEach(function (x) { x.rate = v; });
+    }
+    // A fresh run: every sender back at full speed, counters at zero. Used whenever a setting changes,
+    // so the new setting is judged on its own and not on what the old one left in the queue.
+    function restart() {
+      state = G.create(state.config);
+      flash = []; lastPauseCount = 0; lastVerdict = ''; vSpeed = 1; vPhase = 0; vPaused = false;
+      if (congestMode) setRates(congesting ? 1 : 0);
+      shown.count = -1; shown.msg = ''; shown.desc = '';
     }
     function settings() {
       return { signal: !!state.config.signal, warn: state.config.warn, senders: state.config.senders };
@@ -184,6 +194,7 @@
       signalBtn.addEventListener('click', function () {
         var on = !state.config.signal;
         state = G.setConfig(state, { signal: on });
+        restart();
         changed();
       });
       gs.row.appendChild(signalBtn);
@@ -196,6 +207,7 @@
         b.addEventListener('click', function () {
           if (!state.config.signal) return;   // the warning level only exists while the signal is on
           state = G.setConfig(state, { warn: k });
+          restart();
           changed();
         });
         warnBtns[k] = b; gw.row.appendChild(b);
@@ -211,6 +223,7 @@
         var b = btn(String(k), 'game-opt');
         b.addEventListener('click', function () {
           state = G.setConfig(state, { senders: k });
+          restart();
           if (congestMode && !congesting) setRates(0);
           changed();
         });
@@ -223,7 +236,7 @@
     var runRow = U.el('div', 'toy-row game-run');
     var playBtn = btn('Pause');
     var stepBtn = btn('Step');
-    var speedBtn = btn('Speed 1x');
+    var speedBtn = btn('Speed: Normal');
     runRow.appendChild(playBtn); runRow.appendChild(stepBtn); runRow.appendChild(speedBtn);
     box.appendChild(runRow);
 
@@ -298,22 +311,40 @@
       var ox1 = L.swx + L.sww, ox2 = L.rcx;
       ctx.strokeStyle = C.line; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(ox1, cyMid); ctx.lineTo(ox2, cyMid); ctx.stroke();
+      if (bufs) {
+        // data goes right (grey arrowheads); PAUSE goes back left, from the input buffer to every sender on the port
+        for (i = 0; i < n; i++) {
+          arrowHead(ctx, sx1 + (sx2 - sx1) * 0.66, laneY(i), 1, 6, C.muted);
+          if (s.paused) arrowHead(ctx, sx1 + (sx2 - sx1) * 0.3, laneY(i) - 9, -1, 7, C.signal);
+        }
+        arrowHead(ctx, ox1 + (ox2 - ox1) * 0.6, cyMid, 1, 6, C.muted);
+        if (!narrow) {
+          ctx.fillStyle = C.muted; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'center';
+          ctx.fillText('data', (ox1 + ox2) / 2, cyMid - 12);
+          if (s.paused) { ctx.fillStyle = C.signalDeep; ctx.fillText('PAUSE', sx1 + (sx2 - sx1) * 0.3 - 2, yTop - 2); }
+        }
+      }
 
-      // slow-down arrows going back (decay over about 0.8 s)
+      // slow-down warnings going back, one per warned sender: the arrow travels from the switch to that
+      // sender along its own lane, so it is clear WHICH sender was told to slow down
       for (i = 0; i < n; i++) {
         var fl = flash[i] || 0;
         if (fl > 0) {
-          var yy = laneY(i) + 5;
-          ctx.globalAlpha = Math.min(1, fl / 0.4);
+          var yy = laneY(i) + 5, prog = Math.min(1, Math.max(0, 1 - fl / FLASH));
+          var hx = sx2 - 4 - (sx2 - 4 - (sx1 + 6)) * Math.min(1, prog / 0.7);   // arrives at 70% of its life
+          ctx.globalAlpha = Math.min(1, fl / 0.35);
           ctx.strokeStyle = C.signal; ctx.lineWidth = 2;
           if (ctx.setLineDash) ctx.setLineDash([5, 4]);
           ctx.beginPath();
-          ctx.moveTo(L.rcx, cyMid + (narrow ? 14 : 18)); ctx.lineTo(ox1 + 4, cyMid + (narrow ? 14 : 18));
-          ctx.moveTo(sx2 - 4, yy); ctx.lineTo(sx1 + 8, yy); ctx.stroke();
+          ctx.moveTo(sx2 - 4, yy); ctx.lineTo(hx, yy);
+          if (prog < 0.25) { ctx.moveTo(L.rcx, cyMid + (narrow ? 14 : 18)); ctx.lineTo(ox1 + 4, cyMid + (narrow ? 14 : 18)); }
+          ctx.stroke();
           if (ctx.setLineDash) ctx.setLineDash([]);
-          arrowHead(ctx, sx1 + 2, yy, -1, 7, C.signal);
-          ctx.fillStyle = C.signalDeep; ctx.font = '700 ' + (narrow ? 10 : 11) + 'px ' + SANS; ctx.textAlign = 'left';
-          ctx.fillText(narrow ? 'Slow!' : 'Slow down!', sx1 + 10, yy + 9);
+          arrowHead(ctx, hx - 2, yy, -1, 7, C.signal);
+          if (prog >= 0.7) {
+            ctx.fillStyle = C.signalDeep; ctx.font = '700 ' + (narrow ? 10 : 11) + 'px ' + SANS; ctx.textAlign = 'left';
+            ctx.fillText(narrow ? 'Slow!' : 'Slow down!', sx1 + 10, yy + 9);
+          }
           ctx.globalAlpha = 1;
         }
       }
@@ -363,7 +394,7 @@
         ctx.fillText('PAUSE', mx + mw + 9, ly);
       }
       ctx.fillStyle = C.muted; ctx.font = '600 ' + (narrow ? 10 : 11) + 'px ' + SANS; ctx.textAlign = 'center';
-      ctx.fillText('queue', mx + mw / 2, my + mh + 10);
+      ctx.fillText(bufs ? (narrow ? 'input' : 'input buffer') : 'queue', mx + mw / 2, my + mh + 10);
       if (s.config.signal) {
         var wy = my + mh * (1 - { low: 0.2, mid: 0.4, high: 0.7 }[s.config.warn]);
         ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5;
@@ -472,7 +503,7 @@
         congestBtn.setAttribute('aria-pressed', congesting ? 'true' : 'false');
       }
       playBtn.textContent = loop.isPlaying() ? 'Pause' : 'Play';
-      speedBtn.textContent = 'Speed ' + speed + 'x';
+      speedBtn.textContent = 'Speed: ' + SPEEDS[speedIdx].label;
     }
     function changed() {
       flash = [];
@@ -505,7 +536,7 @@
       for (var j = 0; j < k; j++) {
         state = G.step(state);
         // slow-down arrows: a CNP just created has age 0
-        for (var c = 0; c < state.cnps.length; c++) if (state.cnps[c].age === 0) flash[state.cnps[c].to] = 0.8;
+        for (var c = 0; c < state.cnps.length; c++) if (state.cnps[c].age === 0) flash[state.cnps[c].to] = FLASH;
         // the victim's speed follows the port: stopped while paused
         vPaused = !!state.paused && congesting;
         vSpeed += ((vPaused ? 0 : 1) - vSpeed) * 0.35;
@@ -538,7 +569,7 @@
       loop.pause(); advance(STEP_TICKS); decay(0.5); update(); syncControls(); draw(0);
     });
     speedBtn.addEventListener('click', function () {
-      speed = speed === 1 ? 2 : 1; syncControls();
+      speedIdx = (speedIdx + 1) % SPEEDS.length; speed = SPEEDS[speedIdx].v; syncControls();
     });
 
     size(); syncControls(); settingsAttr(); update(); draw(0);

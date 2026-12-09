@@ -197,7 +197,216 @@
     };
   }
 
-  var Toys = { bufferPause: bufferPause, bufferStep: bufferStep, bufferCreate: bufferCreate, sendBurst: sendBurst };
+  // ---- lossCompare: lossy vs lossless over two hops (Sender -> Switch 1 -> Switch 2 -> Receiver) ----
+  var LC_CELLS = 6, LC_PAUSE_AT = 4, LC_RESUME_AT = 2, LC_SLOW = 2;
+  var LC_TICK = 0.5; // seconds per tick at normal speed
+
+  function lcCreate(mode) {
+    return { mode: mode === 'lossless' ? 'lossless' : 'lossy', tick: 0, q1: 0, q2: 0, sent: 0, delivered: 0, dropped: 0,
+      pause1: false, pause2: false, pauseCount: 0, senderPauses: 0,
+      ev: { sent: false, fwd: false, deliver: false, drop: '', pause1On: false, pause2On: false, resumed: false },
+      note: 'Packets flow normally.' };
+  }
+  // One tick. Order: receiver drains (1 per LC_SLOW ticks), Switch 1 forwards 1 packet, the sender sends 1 packet,
+  // then each switch decides PAUSE/RESUME from its buffer (lossless only). Pure: returns a new state.
+  function lcStep(state) {
+    var n = JSON.parse(JSON.stringify(state)), lossless = n.mode === 'lossless';
+    var ev = { sent: false, fwd: false, deliver: false, drop: '', pause1On: false, pause2On: false, resumed: false };
+    n.tick += 1;
+    if (n.tick % LC_SLOW === 0 && n.q2 > 0) { n.q2 -= 1; n.delivered += 1; ev.deliver = true; }
+    if (n.q1 > 0 && !(lossless && n.pause2)) {
+      if (n.q2 < LC_CELLS) { n.q1 -= 1; n.q2 += 1; ev.fwd = true; }
+      else if (!lossless) { n.q1 -= 1; n.dropped += 1; ev.drop = 's2'; ev.fwd = true; }
+    }
+    if (!(lossless && n.pause1)) {
+      n.sent += 1; ev.sent = true;
+      if (n.q1 < LC_CELLS) n.q1 += 1;
+      else { n.dropped += 1; ev.drop = ev.drop || 's1'; }
+    }
+    if (lossless) {
+      if (!n.pause2 && n.q2 >= LC_PAUSE_AT) { n.pause2 = true; n.pauseCount += 1; ev.pause2On = true; }
+      else if (n.pause2 && n.q2 <= LC_RESUME_AT) { n.pause2 = false; ev.resumed = true; }
+      if (!n.pause1 && n.q1 >= LC_PAUSE_AT) { n.pause1 = true; n.pauseCount += 1; n.senderPauses += 1; ev.pause1On = true; }
+      else if (n.pause1 && n.q1 <= LC_RESUME_AT) { n.pause1 = false; ev.resumed = true; }
+    }
+    n.ev = ev;
+    if (!lossless) {
+      n.note = ev.drop ? 'Buffer full: the packet is thrown away. The sender must send it again later.'
+        : (n.q2 >= LC_PAUSE_AT ? 'Switch 2 is filling up. The next packets may be thrown away.' : 'Packets flow normally.');
+    } else if (n.pause1 && n.pause2) {
+      n.note = 'The pressure travels back: Switch 2 told Switch 1 to PAUSE, and Switch 1 tells the sender to PAUSE. Nothing is lost.';
+    } else if (n.pause2) n.note = 'Switch 2 is nearly full: it tells Switch 1 to PAUSE. Nothing is lost.';
+    else if (n.pause1) n.note = 'Switch 1 is nearly full: it tells the sender to PAUSE. Nothing is lost.';
+    else if (ev.resumed) n.note = 'There is room again: RESUME. Sending continues. Nothing is lost.';
+    else n.note = 'Packets flow normally.';
+    return n;
+  }
+
+  function lossCompare(container, opts) {
+    var U = ui();
+    var motion = !!(opts && opts.motion);
+    var box = U.el('div', 'toy losscompare');
+    var W = 640, H = 200;
+    var specs = [
+      { mode: 'lossy', title: 'Lossy network (like normal TCP/IP)', last: 'Dropped' },
+      { mode: 'lossless', title: 'Lossless network (RDMA with PFC)', last: 'PAUSE messages' },
+    ];
+    var panels = [];
+    var panelsBox = U.el('div', 'losscompare-panels');
+    box.appendChild(panelsBox);
+    specs.forEach(function (sp) {
+      var p = { spec: sp, s: lcCreate(sp.mode) };
+      p.el = U.el('section', 'losscompare-panel losscompare-' + sp.mode);
+      p.el.appendChild(U.el('h3', 'losscompare-title', sp.title));
+      var cv = U.canvas(W, H, sp.title + '. Sender, Switch 1, Switch 2 and Receiver in a row, each switch with a six-cell input buffer. ' +
+        'The link from Switch 2 to the Receiver is slower, so a queue builds. ' +
+        (sp.mode === 'lossy' ? 'When a buffer is full, arriving packets are dropped and marked with an X.'
+          : 'When a buffer is nearly full it sends PAUSE back to the node before it, so nothing is dropped.'));
+      cv.canvas.className += ' losscompare-canvas';
+      p.cv = cv;
+      p.el.appendChild(cv.canvas);
+      var cnt = U.el('p', 'losscompare-counters');
+      function mk(label) {
+        var span = U.el('span', 'losscompare-counter');
+        span.appendChild(document.createTextNode(label + ': '));
+        var b = U.el('b', 'losscompare-num', '0');
+        span.appendChild(b); cnt.appendChild(span);
+        return b;
+      }
+      p.nSent = mk('Sent'); p.nDel = mk('Delivered'); p.nLast = mk(sp.last);
+      p.el.appendChild(cnt);
+      p.status = U.el('p', 'toy-status losscompare-status', '');
+      p.status.setAttribute('role', 'status');
+      p.status.setAttribute('aria-live', 'polite');
+      p.el.appendChild(p.status);
+      panelsBox.appendChild(p.el);
+      panels.push(p);
+    });
+    var row = U.el('div', 'toy-row');
+    var playBtn = null, stepBtn = U.el('button', 'toy-btn', 'Step'), resetBtn = U.el('button', 'toy-btn', 'Restart');
+    stepBtn.type = 'button'; resetBtn.type = 'button';
+    if (motion) { playBtn = U.el('button', 'toy-btn', 'Pause'); playBtn.type = 'button'; row.appendChild(playBtn); }
+    row.appendChild(stepBtn); row.appendChild(resetBtn);
+    box.appendChild(row);
+    if (!motion) box.appendChild(U.caption('Animation is off: use Play or Step.'));
+    container.appendChild(box);
+
+    var acc = 0, dead = false;
+    var NX = { sender: [10, 100], s1: [190, 110], s2: [370, 110], rcv: [540, 90] };
+    var NY = 60, NH = 44, LY = NY + NH / 2;
+
+    function node(ctx, key, name, warn) {
+      var b = NX[key];
+      rr(ctx, b[0], NY, b[1], NH, 10);
+      ctx.fillStyle = warn ? C.signalSoft : C.mist; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = warn ? C.signal : C.ink; ctx.stroke();
+      ctx.fillStyle = C.ink; ctx.font = '700 16px ' + SANS; ctx.textAlign = 'center';
+      ctx.fillText(name, b[0] + b[1] / 2, NY + NH / 2);
+    }
+    function arrow(ctx, x1, x2, y, color, lw) {
+      var dir = x2 >= x1 ? 1 : -1;
+      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2 - dir * 7, y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x2, y); ctx.lineTo(x2 - dir * 10, y - 6); ctx.lineTo(x2 - dir * 10, y + 6); ctx.closePath(); ctx.fill();
+    }
+    function buffer(ctx, key, q, warn) {
+      var b = NX[key], i, x0 = b[0] + (b[1] - (LC_CELLS * 17 - 2)) / 2, by = 118;
+      for (i = 0; i < LC_CELLS; i++) {
+        ctx.fillStyle = i < q ? (warn ? C.signal : C.ink) : C.mist;
+        ctx.fillRect(x0 + i * 17, by, 15, 24);
+        ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.strokeRect(x0 + i * 17 + 0.5, by + 0.5, 14, 23);
+      }
+      ctx.fillStyle = C.muted; ctx.font = '600 13px ' + SANS; ctx.textAlign = 'center';
+      ctx.fillText('input buffer ' + q + '/' + LC_CELLS, b[0] + b[1] / 2, by + 40);
+    }
+    function cross(ctx, x, y, a) {
+      ctx.save(); ctx.globalAlpha = Math.max(0, a);
+      ctx.strokeStyle = C.signal; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x - 9, y - 9); ctx.lineTo(x + 9, y + 9); ctx.moveTo(x + 9, y - 9); ctx.lineTo(x - 9, y + 9); ctx.stroke();
+      ctx.restore();
+    }
+    function pauseSign(ctx, xFrom, xTo) { // arrow pointing back, from the later node toward the earlier one
+      var y = 38;
+      arrow(ctx, xFrom, xTo, y, C.signal, 3);
+      ctx.fillStyle = C.signalDeep; ctx.font = '700 13px ' + SANS; ctx.textAlign = 'center';
+      ctx.fillText('PAUSE', (xFrom + xTo) / 2, y - 13);
+    }
+    function dot(ctx, x, y, col) { ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); }
+
+    function drawPanel(p) {
+      var ctx = p.cv.ctx, s = p.s, ev = s.ev, f = motion ? Math.min(1, acc / LC_TICK) : 1;
+      if (!ctx) return;
+      ctx.clearRect(0, 0, W, H);
+      ctx.textBaseline = 'middle';
+      var lossless = s.mode === 'lossless';
+      var l1 = [NX.sender[0] + NX.sender[1], NX.s1[0]], l2 = [NX.s1[0] + NX.s1[1], NX.s2[0]], l3 = [NX.s2[0] + NX.s2[1], NX.rcv[0]];
+      node(ctx, 'sender', 'Sender', lossless && s.pause1);
+      node(ctx, 's1', 'Switch 1', lossless && s.pause2);
+      node(ctx, 's2', 'Switch 2', false);
+      node(ctx, 'rcv', 'Receiver', false);
+      arrow(ctx, l1[0] + 4, l1[1] - 4, LY, C.line, 3);
+      arrow(ctx, l2[0] + 4, l2[1] - 4, LY, C.line, 3);
+      arrow(ctx, l3[0] + 4, l3[1] - 4, LY, C.line, 3);
+      ctx.fillStyle = C.muted; ctx.font = '600 13px ' + SANS; ctx.textAlign = 'center';
+      ctx.fillText('slower link', (l3[0] + l3[1]) / 2, LY + 20);
+      buffer(ctx, 's1', s.q1, lossless && s.pause1);
+      buffer(ctx, 's2', s.q2, lossless && s.pause2);
+      // packets moving along the links during the tick just done
+      if (ev.sent) dot(ctx, l1[0] + (l1[1] - l1[0]) * f, LY, C.ink);
+      if (ev.fwd) dot(ctx, l2[0] + (l2[1] - l2[0]) * f, LY, C.ink);
+      if (ev.deliver) dot(ctx, l3[0] + (l3[1] - l3[0]) * f, LY, C.ink);
+      if (ev.drop) {
+        var dx = ev.drop === 's1' ? NX.s1[0] + NX.s1[1] / 2 : NX.s2[0] + NX.s2[1] / 2;
+        cross(ctx, dx, NY - 14, 1 - f * 0.8);
+      }
+      if (lossless) {
+        if (s.pause1) pauseSign(ctx, l1[1] - 4, l1[0] + 4);
+        if (s.pause2) pauseSign(ctx, l2[1] - 4, l2[0] + 4);
+      }
+      ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+    }
+
+    function refresh() {
+      if (dead) return;
+      panels.forEach(function (p) {
+        var s = p.s;
+        p.nSent.textContent = s.sent; p.nDel.textContent = s.delivered;
+        p.nLast.textContent = p.spec.mode === 'lossy' ? s.dropped : s.pauseCount;
+        if (p.status.textContent !== s.note) p.status.textContent = s.note;
+        drawPanel(p);
+      });
+      if (playBtn) playBtn.textContent = loop.isPlaying() ? 'Pause' : 'Play';
+    }
+    function tickAll() { panels.forEach(function (p) { p.s = lcStep(p.s); }); }
+
+    var loop = anim().loop(function (dt) {
+      acc += dt;
+      var guard = 0;
+      while (acc >= LC_TICK && guard++ < 4) { acc -= LC_TICK; tickAll(); }
+      if (guard >= 4) acc = 0;
+      refresh();
+    }, { fps: 30 });
+    if (!motion) loop.pause();
+
+    if (playBtn) playBtn.addEventListener('click', function () { if (loop.isPlaying()) loop.pause(); else { acc = 0; loop.play(); } refresh(); });
+    stepBtn.addEventListener('click', function () { loop.pause(); acc = 0; tickAll(); refresh(); });
+    resetBtn.addEventListener('click', function () {
+      acc = 0; panels.forEach(function (p) { p.s = lcCreate(p.spec.mode); }); refresh();
+    });
+    refresh();
+
+    return {
+      destroy: function () {
+        if (dead) return;
+        dead = true; loop.pause();
+        if (box.parentNode) box.parentNode.removeChild(box);
+      },
+      getState: function () { return panels.map(function (p) { return p.s; }); },
+    };
+  }
+
+  var Toys = { bufferPause: bufferPause, bufferStep: bufferStep, bufferCreate: bufferCreate, sendBurst: sendBurst,
+    lossCompare: lossCompare, lossSim: { create: lcCreate, step: lcStep } };
   root.Toys = Toys;
   if (typeof module !== 'undefined' && module.exports) module.exports = Toys;
 })(typeof window !== 'undefined' ? window : globalThis);

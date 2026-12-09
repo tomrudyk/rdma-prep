@@ -647,3 +647,45 @@ body[data-view="intro"] .controls { display: none; }
   .intro { padding: 2.5rem 1.1rem 1.5rem; }
   .intro-papers { grid-template-columns: 1fr; }
 }
+
+/* ---------- multiple-choice check (sits on the same navy surface as the old think question) ---------- */
+:root { --ok: #1f7a4d; --ok-soft: #e7f5ee; }
+.quiz { padding-bottom: 1.5rem; }
+.quiz-options { display: grid; gap: .6rem; margin-top: 1.1rem; }
+.quiz-opt {
+  display: grid; grid-template-columns: 2rem minmax(0, 1fr); align-items: baseline; gap: .6rem;
+  width: 100%; padding: .8rem 1rem; text-align: left;
+  font: inherit; font-size: 1.05rem; line-height: 1.45;
+  color: var(--ink); background: #fff;
+  border: 2px solid #fff; border-radius: var(--radius-s); cursor: pointer;
+  transition: background-color .15s, border-color .15s;
+}
+.quiz-opt:hover:not(:disabled) { background: #e9eefa; }
+.quiz-letter { font-family: var(--serif); font-weight: 700; color: var(--muted); }
+.quiz-opt.is-wrong { background: var(--signal-soft); border-color: var(--signal); color: var(--signal-deep); cursor: not-allowed; }
+.quiz-opt.is-wrong .quiz-letter { color: var(--signal-deep); }
+.quiz-opt.is-wrong .quiz-text { text-decoration: line-through; text-decoration-thickness: 1px; }
+.quiz-opt.is-correct { background: var(--ok-soft); border-color: var(--ok); color: var(--ink); font-weight: 600; }
+.quiz-opt.is-correct .quiz-letter::after { content: " \2713"; color: var(--ok); }
+.quiz-opt:disabled:not(.is-wrong):not(.is-correct) { opacity: .55; cursor: default; }
+.quiz-feedback { margin: 1rem 0 0; font-size: 1.05rem; line-height: 1.5; min-height: 1.5em; }
+.quiz-feedback:empty { display: none; }
+.quiz-feedback.is-ok { color: #bff0d6; }
+.quiz-feedback.is-bad { color: #ffd2b8; }
+.quiz-feedback.is-ok::before, .quiz-feedback.is-bad::before { font-weight: 800; margin-right: .1rem; }
+.quiz .quiz-opt:focus-visible { outline: 3px solid #9fb3dc; outline-offset: 2px; }
+
+/* ---------- step 1: how the data travels ---------- */
+.paths { padding: 1.25rem; background: var(--mist); border-radius: var(--radius-m); }
+.path-row + .path-row { margin-top: 1.25rem; padding-top: 1.1rem; border-top: 1px solid var(--line); }
+.path-name { margin: 0 0 .5rem; font-family: var(--serif); font-size: 1.15rem; font-weight: 700; color: var(--ink); }
+.path-line { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .45rem; }
+.path-box { padding: .45rem .7rem; font-size: .95rem; font-weight: 600; line-height: 1.25; color: var(--ink); background: #fff; border: 2px solid var(--ink); border-radius: var(--radius-s); }
+.path-box.is-cpu { background: var(--ink); color: #fff; }
+.path-box.is-nic { border-width: 3px; }
+.path-box.is-net { background: transparent; border-style: dashed; border-color: var(--muted); color: var(--muted); }
+.path-arrow { color: var(--muted); font-weight: 700; }
+.path-note { margin: .6rem 0 0; font-size: 1rem; color: var(--text); line-height: 1.45; }
+
+/* ---------- step 7: headline first, numbers underneath ---------- */
+.stat-head { margin: 0; font-family: var(--serif); font-size: clamp(1.4rem, 4.5vw, 1.85rem); font-weight: 700; line-height: 1.2; color: var(--ink); }

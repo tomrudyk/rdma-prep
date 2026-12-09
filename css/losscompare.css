@@ -1,0 +1,11 @@
+.losscompare-panels { display: flex; flex-direction: column; gap: 18px; }
+.losscompare-panel { background: #fff; border: 1px solid #c9d3e3; border-radius: 12px; padding: 12px 14px; }
+.losscompare-title { margin: 0 0 8px; font-size: 1.05rem; color: #0b1f4b; }
+.losscompare-lossless { border-left: 4px solid #0b1f4b; }
+.losscompare-lossy { border-left: 4px solid #c9d3e3; }
+.losscompare-canvas { display: block; width: 100%; max-width: 640px; height: auto; background: #f1f4f9; border-radius: 8px; }
+.losscompare-counters { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 4px; color: #0b1f4b; font-size: 0.95rem; }
+.losscompare-num { font-variant-numeric: tabular-nums; }
+.losscompare-lossy .losscompare-counter:last-child { color: #b8440a; }
+.losscompare-lossless .losscompare-counter:last-child { color: #b8440a; }
+.losscompare-status { min-height: 2.6em; margin: 4px 0 0; }

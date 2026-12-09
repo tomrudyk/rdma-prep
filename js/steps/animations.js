@@ -59,6 +59,39 @@
     return { destroy: function () { if (box.parentNode) box.parentNode.removeChild(box); } };
   }
 
+  // ---------- s1: how the data travels, TCP vs RDMA ----------
+  // Plain DOM boxes and arrows: the TCP path goes through the operating system on both machines (CPU work),
+  // the RDMA path goes from memory to the network card and straight into the other machine's memory.
+  function pathsDiagram(container) {
+    var U = ui();
+    var box = U.el('div', 'toy paths');
+    function row(name, tone, parts, note) {
+      var r = U.el('div', 'path-row path-' + tone);
+      r.appendChild(U.el('p', 'path-name', name));
+      var line = U.el('div', 'path-line');
+      parts.forEach(function (p, i) {
+        if (i > 0) line.appendChild(U.el('span', 'path-arrow', '\u2192'));
+        line.appendChild(U.el('span', 'path-box' + (p.cls ? ' ' + p.cls : ''), p.text));
+      });
+      r.appendChild(line);
+      r.appendChild(U.el('p', 'path-note', note));
+      return r;
+    }
+    box.appendChild(U.el('p', 'cmp-title', 'How one message travels from machine A to machine B'));
+    box.appendChild(row('TCP', 'tcp', [
+      { text: 'App A' }, { text: 'OS stack + CPU', cls: 'is-cpu' }, { text: 'NIC' },
+      { text: 'Network', cls: 'is-net' },
+      { text: 'NIC' }, { text: 'OS stack + CPU', cls: 'is-cpu' }, { text: 'App B' },
+    ], 'The CPU of both machines handles every packet.'));
+    box.appendChild(row('RDMA', 'rdma', [
+      { text: 'Memory A' }, { text: 'NIC', cls: 'is-nic' },
+      { text: 'Network', cls: 'is-net' },
+      { text: 'NIC', cls: 'is-nic' }, { text: 'Memory B' },
+    ], 'The network cards copy data from memory to memory. The CPU and the OS stack stay out of the way.'));
+    container.appendChild(box);
+    return { destroy: function () { if (box.parentNode) box.parentNode.removeChild(box); } };
+  }
+
   // ---------- s6: ECN / CNP flow ----------
   function ecnCreate() {
     return { tick: 0, rate: 1, queue: 0, marks: [], cnps: [], lastCnp: -99, markedNow: false,
@@ -250,7 +283,7 @@
     };
   }
 
-  var Animations = { compareBars: compareBars, ecnFlow: ecnFlow, ecnCreate: ecnCreate, ecnStep: ecnStep,
+  var Animations = { compareBars: compareBars, pathsDiagram: pathsDiagram, ecnFlow: ecnFlow, ecnCreate: ecnCreate, ecnStep: ecnStep,
     MARK_AT: MARK_AT, PAUSE_AT: PAUSE_AT, QMAX: QMAX };
   root.Animations = Animations;
   if (typeof module !== 'undefined' && module.exports) module.exports = Animations;

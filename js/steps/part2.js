@@ -127,9 +127,10 @@
   }
 
   Reg.register({
-    id: 's8-break', part: 2, minutes: 5, title: 'Then something breaks',
+    id: 's8-break', part: 2, minutes: 5, title: 'Then something breaks', gated: true,
     render: function (el, api) {
       var U = ui();
+      var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
       var R = ring();
       text(el, 'You deployed DCQCN and tamed PFC. Then a routing update goes wrong.');
       text(el, 'Switch D should send packets out of the network, but its table now sends them back to switch A. The packets travel in a circle: A, B, C, D and round again.');
@@ -168,15 +169,25 @@
       el.lastChild.appendChild(status);
       if (!api.motion) el.lastChild.appendChild(U.caption('Animation is off: use Play or Step. With D broken, the packets go round A, B, C, D and back to A, and the buffers rise.'));
 
-      el.appendChild(U.thinkQuestion('What error may occur in this scenario?'));
+      el.appendChild(U.quiz({
+        id: 's8', question: 'What error may occur in this scenario?',
+        options: [
+          { text: 'Packets are dropped at switch D, so the sender just retransmits.', why: 'The network is lossless: switches do not drop packets, they hold them in their buffers.' },
+          { text: 'Packets keep going round A, B, C, D, so the buffers on the ring fill up.', correct: true, why: 'D sends packets back to A instead of out of the network. The packets circle, new ones keep arriving, and each switch\u2019s buffer fills.' },
+          { text: 'Switch A is paused by the receiver.', why: 'The receiver is not on the ring. Any PAUSE comes from a neighbouring switch whose buffer is full.' },
+          { text: 'Nothing: packets leave the ring after one more lap.', why: 'D\u2019s table still points back to A, so no packet reaches the exit.' },
+        ],
+        onSolved: function () { done('quiz'); },
+      }));
       return function () { toy.destroy(); };
     },
   });
 
   Reg.register({
-    id: 's9-freeze', part: 2, minutes: 4, title: 'Watch it fill',
+    id: 's9-freeze', part: 2, minutes: 4, title: 'Watch it fill', gated: true,
     render: function (el, api) {
       var U = ui();
+      var done = U.gateAll(api, ['quiz'], 'Answer the question to finish');
       var R = ring();
       text(el, 'Same ring, a moment later. D still sends its packets back to A. Keep your eyes on the buffers and the links between the switches.');
 
@@ -210,6 +221,17 @@
 
       closing = text(el, 'In class we will see how to avoid this.', 'step-text closing');
       closing.setAttribute('aria-live', 'polite');
+
+      el.appendChild(U.quiz({
+        id: 's9', question: 'When the ring has frozen, what is the state of the network?',
+        options: [
+          { text: 'Packets are being dropped faster than they arrive.', why: 'Nothing is dropped. The buffers are full and the switches hold on to every packet.' },
+          { text: 'The ring is slow but still moving.', why: 'Throughput falls to zero. No packet in the loop moves.' },
+          { text: 'Every buffer in the loop is full, and each link waits on the next one to resume, so nothing moves.', correct: true, why: 'Each switch is paused by the next one, and each is waiting for that one to free space. Nobody can go first.' },
+          { text: 'The routing bug fixes itself and the packets drain away.', why: 'The bug is still there, and the frozen packets cannot move to reach the exit.' },
+        ],
+        onSolved: function () { done('quiz'); },
+      }));
 
       if (api.motion) showEnd(false);
       else { toy.finish(); showEnd(true); }

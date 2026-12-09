@@ -40,6 +40,97 @@
     return box;
   }
 
+  // The one multiple-choice question of a step. Next stays locked until the reader picks the right answer.
+  //   quiz({id, question, options: [{text, correct?, why}], onSolved})
+  // Every option has a `why`: a short reason it is right, or why it is wrong. A wrong pick explains itself and
+  // stays disabled; the right pick locks the question. A solved question is remembered for this browser session.
+  var QUIZ_KEY = 'rdma.quiz.';
+  function quizStore(op, id) {
+    try {
+      var s = root.sessionStorage;
+      if (!s) return false;
+      if (op === 'get') return s.getItem(QUIZ_KEY + id) === '1';
+      s.setItem(QUIZ_KEY + id, '1');
+    } catch (e) { /* storage blocked: the question simply has to be answered again after a refresh */ }
+    return false;
+  }
+
+  function quiz(cfg) {
+    var opts = cfg.options || [];
+    var box = el('aside', 'think quiz');
+    box.setAttribute('aria-label', 'Check yourself');
+    box.appendChild(el('p', 'think-label', 'Check yourself'));
+    box.appendChild(el('p', 'think-q', cfg.question));
+    var list = el('div', 'quiz-options');
+    list.setAttribute('role', 'group');
+    var fb = el('p', 'quiz-feedback', '');
+    fb.setAttribute('role', 'status');
+    fb.setAttribute('aria-live', 'polite');
+    var solved = false;
+    var buttons = [];
+
+    function lock(correctIdx) {
+      solved = true;
+      box.classList.add('is-solved');
+      buttons.forEach(function (b, i) {
+        b.disabled = true;
+        if (i === correctIdx) b.classList.add('is-correct');
+      });
+    }
+
+    opts.forEach(function (o, i) {
+      var b = el('button', 'quiz-opt');
+      b.type = 'button';
+      b.appendChild(el('span', 'quiz-letter', String.fromCharCode(65 + i)));
+      b.appendChild(el('span', 'quiz-text', o.text));
+      b.addEventListener('click', function () {
+        if (solved) return;
+        if (o.correct) {
+          lock(i);
+          fb.className = 'quiz-feedback is-ok';
+          fb.textContent = 'Correct. ' + o.why;
+          quizStore('set', cfg.id);
+          if (typeof cfg.onSolved === 'function') cfg.onSolved();
+        } else {
+          b.classList.add('is-wrong');
+          b.disabled = true;
+          fb.className = 'quiz-feedback is-bad';
+          fb.textContent = 'Not quite. ' + o.why + ' Try another answer.';
+        }
+      });
+      buttons.push(b);
+      list.appendChild(b);
+    });
+    box.appendChild(list);
+    box.appendChild(fb);
+
+    // Already answered earlier in this session (refresh, or Back then Next): show it solved.
+    if (cfg.id && quizStore('get', cfg.id)) {
+      var ci = -1;
+      opts.forEach(function (o, i) { if (o.correct) ci = i; });
+      if (ci >= 0) {
+        lock(ci);
+        fb.className = 'quiz-feedback is-ok';
+        fb.textContent = 'Correct. ' + opts[ci].why;
+        if (typeof cfg.onSolved === 'function') cfg.onSolved();
+      }
+    }
+    return box;
+  }
+
+  // Opens a step's Next button once every named condition is done: var done = gateAll(api, ['quiz'], hint); done('quiz').
+  function gateAll(api, keys, hint) {
+    var left = {}, count = keys.length;
+    keys.forEach(function (k) { left[k] = true; });
+    if (hint) api.setHint(hint);
+    return function (key) {
+      if (!left[key]) return;
+      delete left[key];
+      count -= 1;
+      if (count === 0) api.openGate();
+    };
+  }
+
   // Collapsed "Read the paper" block with one or more quotes (image + citation).
   function paper(ids, rootPath) {
     var list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
@@ -75,7 +166,7 @@
     return { canvas: c, ctx: ctx, w: w, h: h };
   }
 
-  var UI = { el: el, chip: chip, thinkQuestion: thinkQuestion, paper: paper, caption: caption, canvas: canvas };
+  var UI = { el: el, chip: chip, thinkQuestion: thinkQuestion, quiz: quiz, gateAll: gateAll, paper: paper, caption: caption, canvas: canvas };
   root.UI = UI;
   if (typeof module !== 'undefined' && module.exports) module.exports = UI;
 })(typeof window !== 'undefined' ? window : globalThis);

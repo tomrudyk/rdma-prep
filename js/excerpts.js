@@ -62,6 +62,11 @@
     "paper": "Deadlock",
     "citation": "Hu et al., Deadlocks in Datacenter Networks, HotNets-XV 2016, Sec. 2, p.93 (PDF p.2)",
     "text": "PFC may lead to deadlock, if paused links form a cycle. In a PFC-enabled network, if a subset of links simultaneously paused by PFC happen to form a directed cycle, no packets in the cycle can move even if there is no more new traffic injected into this cycle."
+  },
+  "q13": {
+    "paper": "DCQCN",
+    "citation": "Zhu et al., DCQCN, SIGCOMM 2015, Sec. 3.1 (CP and NP algorithms), p.526 (PDF p.4)",
+    "text": "The CP algorithm is same as DCTCP. At an egress queue, an arriving packet is ECN-marked if the queue length exceeds a threshold. [...] The algorithm follows the state machine in Figure 6 for each flow. If a marked packet arrives for a flow, and no CNP has been sent for the flow in last N microseconds, a CNP is sent immediately."
   }
 };
 
