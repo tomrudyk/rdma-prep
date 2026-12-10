@@ -248,6 +248,12 @@
       ? 'The bar in each sender box is its speed: full bar = running at full speed, short bar = held back.'
       : 'The bar in each sender box is its speed: full bar = it gets its fair share of the link, short bar = it is held back.'));
     legend.appendChild(barKey);
+    if (bufs) {
+      var portKey = U.el('p', 'legend-line');
+      portKey.appendChild(U.el('span', 'legend-swatch legend-port', ''));
+      portKey.appendChild(U.el('span', 'legend-text', 'P1 to P4 are ports of the switch, one for each sender\u2019s cable. A PAUSE is sent out of a port, to the sender at the other end of that cable. It stops everything on that port, and only on the ports of this switch.'));
+      legend.appendChild(portKey);
+    }
     if (has('signal')) {
       var warnKey = U.el('p', 'legend-line');
       warnKey.appendChild(U.el('span', 'legend-swatch legend-warn', ''));
@@ -403,6 +409,18 @@
         ctx.beginPath(); ctx.moveTo(mx - 6, wy); ctx.lineTo(mx + mw + 6, wy); ctx.stroke();
         if (ctx.setLineDash) ctx.setLineDash([]);
         if (!narrow) { ctx.fillStyle = C.ink; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'left'; ctx.fillText('warn', mx + mw + 9, wy); }
+      }
+
+      // ports: each sender's cable ends at its own port on the switch edge. PAUSE is sent out of a port.
+      if (bufs) {
+        for (i = 0; i < n; i++) {
+          var pcy = laneY(i), pw2 = narrow ? 16 : 22;
+          rr(ctx, L.swx - pw2 / 2, pcy - 9, pw2, 18, 4);
+          ctx.fillStyle = s.paused ? C.signal : C.ink; ctx.fill();
+          ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+          ctx.fillStyle = '#fff'; ctx.font = '700 ' + (narrow ? 9 : 10) + 'px ' + SANS; ctx.textAlign = 'center';
+          ctx.fillText('P' + (i + 1), L.swx, pcy);
+        }
       }
 
       // receiver

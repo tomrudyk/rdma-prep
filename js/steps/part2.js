@@ -128,13 +128,15 @@
 
   Reg.register({
     id: 's8-break', part: 2, minutes: 5, title: 'Then something breaks', gated: true, quotes: ['q10'],
+    words: [
+      { word: 'CBD', text: 'Cyclic buffer dependency: a ring of switches where each one’s buffer depends on the next one. A waits on B, B on C, C on D, and D on A.' },
+    ],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
       var R = ring();
       text(el, 'You deployed DCQCN and tamed PFC. Then a routing update goes wrong.');
       text(el, 'Switch D should send packets out of the network, but its table now sends them back to switch A. The packets travel in a circle: A, B, C, D and round again.');
-      el.appendChild(U.chip('CBD', 'Cyclic buffer dependency: a ring of switches where each one’s buffer depends on the next one. A waits on B, B on C, C on D, and D on A.'));
 
       var status;
       var start = warmState();
@@ -185,6 +187,8 @@
 
   Reg.register({
     id: 's9-freeze', part: 2, minutes: 4, title: 'Watch it fill', gated: true, quotes: ['q12'],
+    words: [
+    ],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to finish');

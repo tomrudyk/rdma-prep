@@ -718,3 +718,14 @@ body[data-view="intro"] .controls { display: none; }
 .btn-continue { min-height: 52px; }
 .step-content:empty { display: none; }
 .readfirst + .step-content { margin-top: 1.75rem; }
+
+/* ---------- step 5: the algorithm in words ---------- */
+.algo { padding: 1.25rem 1.35rem 1.3rem; background: var(--mist); border-radius: var(--radius-m); }
+.algo-title { margin: 0 0 1rem; font-family: var(--serif); font-size: 1.25rem; color: var(--ink); }
+.algo-steps { display: grid; gap: .9rem; }
+.algo-step { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: .8rem; align-items: start; }
+.algo-num { display: inline-grid; place-items: center; width: 2.4rem; height: 2.4rem; font-family: var(--serif); font-size: 1.25rem; font-weight: 700; color: #fff; background: var(--ink); border-radius: 50%; }
+.algo-head { margin: 0; font-weight: 700; color: var(--ink); }
+.algo-text { margin: .15rem 0 0; font-size: 1.02rem; line-height: 1.5; color: var(--text); }
+.algo-foot { margin: 1rem 0 0; padding-top: .8rem; border-top: 1px solid var(--line); font-weight: 600; color: var(--ink); }
+.legend-port { width: 1.4rem; height: 1rem; border-radius: 4px; background: var(--ink); transform: translateY(.1rem); }

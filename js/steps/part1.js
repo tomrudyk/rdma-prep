@@ -16,11 +16,13 @@
 
   Reg.register({
     id: 's1-why', part: 1, minutes: 4, title: 'Why RDMA?', gated: true, quotes: ['q01', 'q02'],
+    words: [
+      { word: 'RDMA', text: 'Remote Direct Memory Access: the network card copies data straight into the memory of another machine, without the CPU.' },
+    ],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
       text(el, 'Datacenters need 40 Gbps or more, delays under 10 microseconds per hop, and very little CPU time. TCP burns a lot of CPU and is slow. RDMA is a different way to send data, not a faster TCP: the network card moves data straight from the memory of one machine to the memory of another.');
-      el.appendChild(U.chip('RDMA', 'Remote Direct Memory Access: the network card copies data straight into the memory of another machine, without the CPU.'));
       var paths = anims().pathsDiagram(el);
       var bars = anims().compareBars(el, [
         { title: 'CPU usage: TCP vs RDMA', max: 100,
@@ -90,12 +92,14 @@
 
   Reg.register({
     id: 's2-lossless', part: 1, minutes: 5, title: 'A network that never drops', gated: true, quotes: ['q09'],
+    words: [
+      { word: 'Lossless', text: 'a network that does not drop packets, even when it is busy.' },
+      { word: 'PFC', text: 'Priority Flow Control: the switch can tell a sender to PAUSE and later to RESUME.' },
+    ],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
       text(el, 'RDMA network cards expect every packet to arrive, so the network is built to be lossless: it never throws a packet away. A switch has only a small buffer. When that buffer is nearly full, the switch sends a PAUSE message upstream, and when there is room again it sends RESUME.');
-      el.appendChild(U.chip('Lossless', 'a network that does not drop packets, even when it is busy.'));
-      el.appendChild(U.chip('PFC', 'Priority Flow Control: the switch can tell a sender to PAUSE and later to RESUME.'));
       var toy = toys().lossCompare(el, { motion: api.motion });
       el.appendChild(U.quiz({
         id: 's2', question: 'In a lossless network, what does a switch do when its buffer is nearly full?',
@@ -112,17 +116,21 @@
 
   Reg.register({
     id: 's3-pause', part: 1, minutes: 5, title: 'PAUSE hits the whole port', gated: true, quotes: ['q03'],
+    words: [
+      { word: 'Port', text: 'one connection point of a switch: a cable plugs into it. A PAUSE is sent on a port, to the device at the other end of that cable.' },
+    ],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
-      text(el, 'Four senders share one switch port, and their data waits in the switch\u2019s input buffer. Press Congest and watch the buffer. When it gets too full, the switch sends PAUSE back along every link into that port, so all senders stop, including flows that did nothing wrong. The bar in each sender box shows its speed.');
+      text(el, 'Four senders send into one switch, each over its own link, so each link ends at its own port. Their packets wait in the switch\u2019s input buffer. Press Congest and watch it. When the buffer gets too full, the switch sends a PAUSE out of each of those ports, not out of the whole switch and not for one flow, so every flow on a paused port stops, even a flow that did nothing wrong.');
       var game = gv().mount(el, { config: { signal: false, senders: 4 }, controls: [], congest: true, buffers: true, motion: api.motion });
       el.appendChild(U.quiz({
-        id: 's3', question: 'The input buffer fills up. Who gets the PAUSE?',
+        id: 's3', question: 'The switch\u2019s input buffer fills up. What does PAUSE apply to?',
         options: [
-          { text: 'Only the sender that sent the most.', why: 'PAUSE works per port, not per flow, so the switch cannot single out one sender.' },
-          { text: 'Every sender that sends into that port, whether or not it caused the jam.', correct: true, why: 'PAUSE covers the whole port. That is why some senders end up with far more than others, and why innocent flows get stopped too.' },
-          { text: 'Nobody: the switch just drops the extra packets.', why: 'A lossless network never drops. It uses PAUSE instead.' },
+          { text: 'Only the one flow that sent the most.', why: 'PAUSE works per port, not per flow, so the switch cannot single out one flow.' },
+          { text: 'Each port that feeds the full buffer: every flow on it stops, whether or not it caused the jam.', correct: true, why: 'PAUSE is per port (and priority), not per switch and not per flow. A port that carries many flows gives them all the same stop, which is why some senders end up with far more than others and why innocent flows get stopped too.' },
+          { text: 'The whole switch stops, on every port.', why: 'The switch only pauses the ports whose traffic is filling the buffer. PAUSE is per port, not per switch.' },
+          { text: 'Nobody: the switch just drops the extra packets.', why: 'A lossless network does not drop. It uses PAUSE instead.' },
         ],
         onSolved: function () { done('quiz'); },
       }));
@@ -134,11 +142,13 @@
 
   Reg.register({
     id: 's4-victim', part: 1, minutes: 4, title: 'Head-of-line blocking: innocent flows suffer', gated: true, quotes: ['q04'],
+    words: [
+      { word: 'Head-of-line blocking', text: 'a flow is held up by a jam it is not part of, because it shares a switch and a link with the flows that are jammed.' },
+    ],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
       text(el, 'Four senders send to one slow receiver, R. The green flow goes to a different, free receiver, VR, but it starts at the same first switch, T1, and shares its link with the others. Press Congest and follow the PAUSE as it moves back, one switch at a time. Then watch the speed of the green flow.');
-      el.appendChild(U.chip('Head-of-line blocking', 'a flow is held up by a jam it is not part of, because it shares a switch and a link with the flows that are jammed.'));
       var toy = hol().mount(el, { motion: api.motion, speed: 'slow' });
       el.appendChild(U.quiz({
         id: 's4', question: 'Why did the green (innocent) flow slow down?',
@@ -153,8 +163,36 @@
     },
   });
 
+  // The DCQCN algorithm in words: three roles, in the order a warning travels.
+  function algorithmCard(U) {
+    var card = U.el('div', 'algo');
+    card.appendChild(U.el('h3', 'algo-title', 'The DCQCN algorithm in words'));
+    var list = U.el('div', 'algo-steps');
+    [
+      ['The switch marks', 'When the queue in front of a port is longer than a threshold, the switch marks the packets that arrive (an ECN mark). A marked packet still goes through. It is only a warning.'],
+      ['The receiver warns, per flow', 'When a marked packet arrives for a flow, the receiver\u2019s network card sends that flow a CNP, at once, and then at most one CNP per 50 microseconds for that flow. A flow with no marked packets gets no CNP.'],
+      ['The sender slows down, then recovers', 'A sender that gets a CNP cuts its sending rate, by up to half. With no CNP for a while, it raises its rate again, step by step.'],
+    ].forEach(function (x, i) {
+      var row = U.el('div', 'algo-step');
+      row.appendChild(U.el('span', 'algo-num', String(i + 1)));
+      var body = U.el('div', 'algo-body');
+      body.appendChild(U.el('p', 'algo-head', x[0]));
+      body.appendChild(U.el('p', 'algo-text', x[1]));
+      row.appendChild(body);
+      list.appendChild(row);
+    });
+    card.appendChild(list);
+    card.appendChild(U.el('p', 'algo-foot', 'The more a sender sends, the more of its packets get marked, so it is warned the most.'));
+    return card;
+  }
+
   Reg.register({
     id: 's5-game', part: 1, minutes: 12, title: 'Your turn: stop the pile-up', gated: true, quotes: ['q13'],
+    words: [
+      { word: 'ECN', text: 'Explicit Congestion Notification: a switch marks a packet to warn that its queue is getting long.' },
+      { word: 'CNP', text: 'Congestion Notification Packet: the small message a receiver sends back to tell the sender to slow down.' },
+      { word: 'DCTCP', text: 'Data Center TCP: a scheme for TCP in which switches mark packets when the queue is long and senders slow down in proportion. DCQCN borrows its switch rule.' },
+    ],
     render: function (el, api) {
       var U = ui(), G = gv();
       var HINT = 'Try the slow-down switch, then let it run';
@@ -177,6 +215,7 @@
       }
       refresh();
       if (!start.stored) saveSettings(start.cfg);
+      el.appendChild(algorithmCard(U));
       var game = G.mount(el, {
         config: start.cfg,
         controls: ['signal', 'warn', 'senders'],
@@ -208,12 +247,11 @@
 
   Reg.register({
     id: 's6-paper', part: 1, minutes: 7, title: 'What the paper does', gated: true, quotes: ['q05', 'q07'],
+    words: [],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
-      text(el, 'When a switch queue grows past a mark level, the switch marks packets as a warning. The receiver sees the marks and sends a small message back to the sender. The sender slows down, then speeds up again when the warnings stop.');
-      el.appendChild(U.chip('ECN', 'Explicit Congestion Notification: a switch marks a packet to warn that its queue is getting long.'));
-      el.appendChild(U.chip('CNP', 'Congestion Notification Packet: the small message a receiver sends back to tell the sender to slow down.'));
+      text(el, 'You met the three roles on the last page. Here they are in motion: the switch marks, the receiver sends a CNP back, and the sender slows down and then speeds up again. Below are the settings the paper uses.');
       var flow = anims().ecnFlow(el, { motion: api && api.motion });
       var rows = compareSettings(loadSettings().cfg);
       var card = U.el('div', 'compare-card');
@@ -246,6 +284,8 @@
 
   Reg.register({
     id: 's7-limit', part: 1, minutes: 4, title: 'It helps a lot, but not 100%', gated: true, quotes: ['q08'],
+    words: [
+    ],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
