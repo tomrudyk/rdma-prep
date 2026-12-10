@@ -205,7 +205,6 @@
       }
       refresh();
       if (!start.stored) saveSettings(start.cfg);
-      el.appendChild(algorithmCard(U));
       var game = G.mount(el, {
         config: start.cfg,
         controls: ['signal', 'warn', 'senders'],
@@ -240,7 +239,8 @@
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
-      text(el, 'You met the three roles on the last page. Here they are in motion: the switch marks, the receiver sends a CNP back, and the sender slows down and then speeds up again. Below are the settings the paper uses.');
+      text(el, 'Now the paper\u2019s own algorithm, first in words and then in motion. The switch marks, the receiver sends a CNP back, and the sender slows down and then speeds up again. Below the animation are the settings the paper uses.');
+      el.appendChild(algorithmCard(U));
       var flow = anims().ecnFlow(el, { motion: api && api.motion });
       var rows = compareSettings(loadSettings().cfg);
       var card = U.el('div', 'compare-card');
