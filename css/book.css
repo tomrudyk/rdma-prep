@@ -689,3 +689,32 @@ body[data-view="intro"] .controls { display: none; }
 
 /* ---------- step 7: headline first, numbers underneath ---------- */
 .stat-head { margin: 0; font-family: var(--serif); font-size: clamp(1.4rem, 4.5vw, 1.85rem); font-weight: 700; line-height: 1.2; color: var(--ink); }
+
+/* ---------- step 4: head-of-line blocking across hops ---------- */
+.hol-toy { padding: 1.25rem; background: var(--mist); border-radius: var(--radius-m); }
+.hol-stage { display: flex; justify-content: center; }
+.hol-canvas { width: 100%; max-width: 640px; height: auto; margin: 0 auto; background: var(--paper); border-radius: var(--radius-s); }
+.hol-stats { display: flex; flex-wrap: wrap; gap: .6rem 1.1rem; margin-top: 1rem; }
+.hol-stat { margin: 0; display: inline-flex; align-items: baseline; gap: .7rem; padding: .45rem .9rem; background: #fff; border: 2px solid var(--line); border-radius: var(--radius-s); }
+.hol-stat-label { font-size: .85rem; font-weight: 700; color: var(--muted); }
+.hol-stat-num { font-family: var(--serif); font-size: 1.6rem; font-weight: 700; color: var(--ok); min-width: 3.2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.hol-stat.is-low { border-color: var(--signal); background: var(--signal-soft); }
+.hol-stat.is-low .hol-stat-num { color: var(--signal-deep); }
+.hol-stat-pause .hol-stat-num { color: var(--signal-deep); }
+.hol-stat-pause.is-live { border-color: var(--signal); background: var(--signal-soft); }
+.hol-status { min-height: 3.2em; margin: .9rem 0 0; font-size: 1.05rem; line-height: 1.5; font-weight: 600; color: var(--ink); }
+.hol-key-h { background: var(--ink); }
+.hol-key-v { background: var(--ok); }
+.hol-key-p { background: var(--signal); }
+.hol-toy .game-congest[aria-pressed="true"] { background: var(--signal-deep); border-color: var(--signal-deep); color: #fff; }
+@media (max-width: 480px) { .hol-toy { padding: .75rem .5rem; margin-left: -.35rem; margin-right: -.35rem; } .hol-toy .toy-row, .hol-status, .hol-stats, .hol-toy .game-legend { padding: 0 .35rem; } }
+
+/* ---------- read the paper first ---------- */
+.step-content > * + * { margin-top: 1.5rem; }
+.readfirst { padding: 1.25rem 1.25rem 1.4rem; border: 2px solid var(--ink); border-radius: var(--radius-m); background: var(--paper); }
+.readfirst > * + * { margin-top: 1rem; }
+.readfirst-lead { margin: 0; font-family: var(--serif); font-size: 1.2rem; line-height: 1.45; font-weight: 700; color: var(--ink); }
+.readfirst .paper { border-color: var(--line); }
+.btn-continue { min-height: 52px; }
+.step-content:empty { display: none; }
+.readfirst + .step-content { margin-top: 1.75rem; }

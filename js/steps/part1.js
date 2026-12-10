@@ -15,7 +15,7 @@
   function anims() { return typeof root.Animations !== 'undefined' ? root.Animations : require('./animations.js'); }
 
   Reg.register({
-    id: 's1-why', part: 1, minutes: 4, title: 'Why RDMA?', gated: true,
+    id: 's1-why', part: 1, minutes: 4, title: 'Why RDMA?', gated: true, quotes: ['q01', 'q02'],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
@@ -41,7 +41,6 @@
         ],
         onSolved: function () { done('quiz'); },
       }));
-      el.appendChild(U.paper(['q01', 'q02']));
       return function () { bars.destroy(); paths.destroy(); };
     },
   });
@@ -90,7 +89,7 @@
   }
 
   Reg.register({
-    id: 's2-lossless', part: 1, minutes: 5, title: 'A network that never drops', gated: true,
+    id: 's2-lossless', part: 1, minutes: 5, title: 'A network that never drops', gated: true, quotes: ['q09'],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
@@ -107,13 +106,12 @@
         ],
         onSolved: function () { done('quiz'); },
       }));
-      el.appendChild(U.paper('q09'));
       return function () { toy.destroy(); };
     },
   });
 
   Reg.register({
-    id: 's3-pause', part: 1, minutes: 5, title: 'PAUSE hits the whole port', gated: true,
+    id: 's3-pause', part: 1, minutes: 5, title: 'PAUSE hits the whole port', gated: true, quotes: ['q03'],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
@@ -128,35 +126,35 @@
         ],
         onSolved: function () { done('quiz'); },
       }));
-      el.appendChild(U.paper('q03'));
       return function () { game.destroy(); };
     },
   });
 
+  function hol() { return typeof root.Hol !== 'undefined' ? root.Hol : require('../hol.js'); }
+
   Reg.register({
-    id: 's4-victim', part: 1, minutes: 4, title: 'Head-of-line blocking: innocent flows suffer', gated: true,
+    id: 's4-victim', part: 1, minutes: 4, title: 'Head-of-line blocking: innocent flows suffer', gated: true, quotes: ['q04'],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
-      text(el, 'The bottom flow goes to a different receiver, so it adds nothing to the jam. But its packets wait in the same input buffer as the others. Press Congest and watch its speed bar. When the buffer fills, PAUSE stops the whole port, including this flow.');
-      el.appendChild(U.chip('Head-of-line blocking', 'a flow is held up by a jam it is not part of, because it shares the same port or queue.'));
-      var game = gv().mount(el, { config: { signal: false, senders: 4 }, controls: [], congest: true, victim: true, buffers: true, motion: api.motion });
+      text(el, 'Four senders send to one slow receiver, R. The green flow goes to a different, free receiver, VR, but it starts at the same first switch, T1, and shares its link with the others. Press Congest and follow the PAUSE as it moves back, one switch at a time. Then watch the speed of the green flow.');
+      el.appendChild(U.chip('Head-of-line blocking', 'a flow is held up by a jam it is not part of, because it shares a switch and a link with the flows that are jammed.'));
+      var toy = hol().mount(el, { motion: api.motion, speed: 'slow' });
       el.appendChild(U.quiz({
-        id: 's4', question: 'Why did the innocent flow slow down?',
+        id: 's4', question: 'Why did the green (innocent) flow slow down?',
         options: [
-          { text: 'Its own path to Receiver 2 was congested.', why: 'The picture shows its path to Receiver 2 is empty. The jam is on the way to Receiver 1.' },
-          { text: 'It shares the same input buffer and port, so PAUSE stops it too: head-of-line blocking.', correct: true, why: 'PAUSE cannot tell flows apart, so a flow that is not part of the jam is stopped with the rest.' },
-          { text: 'Receiver 2 told it to slow down.', why: 'Receiver 2 is not involved. The only signal is PAUSE from the switch.' },
+          { text: 'Its own path to VR was congested.', why: 'The picture shows its path to VR is empty. The jam is on the way to R.' },
+          { text: 'PAUSE reached T1 and stopped the shared link, which the green flow also uses: head-of-line blocking.', correct: true, why: 'PAUSE applies to the whole port, so it cannot tell flows apart. The green packets wait in T1 behind navy packets.' },
+          { text: 'VR told it to slow down.', why: 'VR is not involved. The only signal is PAUSE, passed back from switch to switch.' },
         ],
         onSolved: function () { done('quiz'); },
       }));
-      el.appendChild(U.paper('q04'));
-      return function () { game.destroy(); };
+      return function () { toy.destroy(); };
     },
   });
 
   Reg.register({
-    id: 's5-game', part: 1, minutes: 12, title: 'Your turn: stop the pile-up', gated: true,
+    id: 's5-game', part: 1, minutes: 12, title: 'Your turn: stop the pile-up', gated: true, quotes: ['q13'],
     render: function (el, api) {
       var U = ui(), G = gv();
       var HINT = 'Try the slow-down switch, then let it run';
@@ -204,13 +202,12 @@
         ],
         onSolved: function () { quizDone = true; refresh(); },
       }));
-      el.appendChild(U.paper('q13'));
       return function () { game.destroy(); };
     },
   });
 
   Reg.register({
-    id: 's6-paper', part: 1, minutes: 7, title: 'What the paper does', gated: true,
+    id: 's6-paper', part: 1, minutes: 7, title: 'What the paper does', gated: true, quotes: ['q05', 'q07'],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
@@ -243,13 +240,12 @@
         ],
         onSolved: function () { done('quiz'); },
       }));
-      el.appendChild(U.paper(['q05', 'q07']));
       return function () { flow.destroy(); };
     },
   });
 
   Reg.register({
-    id: 's7-limit', part: 1, minutes: 4, title: 'It helps a lot, but not 100%', gated: true,
+    id: 's7-limit', part: 1, minutes: 4, title: 'It helps a lot, but not 100%', gated: true, quotes: ['q08'],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
@@ -275,7 +271,6 @@
         ],
         onSolved: function () { done('quiz'); },
       }));
-      el.appendChild(U.paper('q08'));
     },
   });
 

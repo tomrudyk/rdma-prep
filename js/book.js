@@ -144,17 +144,39 @@
       };
 
       updateChrome();
-      try {
-        var r = step.render(body, api);
-        if (typeof r === 'function') cleanup = r;
-      } catch (e) {
-        if (root.console) root.console.error(e);
-        var p = doc.createElement('p');
-        p.className = 'step-error';
-        p.textContent = 'This part did not load. You can still use Back and Next.';
-        body.appendChild(p);
-        engine.openGate(); // never trap the reader behind a broken step
-        updateChrome();
+
+      // Quote first: the page itself (summary, toy, question) is built only after the reader has read it.
+      var content = doc.createElement('div');
+      content.className = 'step-content';
+      function build() {
+        if (mine !== token) return;
+        try {
+          var r = step.render(content, api);
+          if (typeof r === 'function') cleanup = r;
+        } catch (e) {
+          if (root.console) root.console.error(e);
+          var p = doc.createElement('p');
+          p.className = 'step-error';
+          p.textContent = 'This part did not load. You can still use Back and Next.';
+          content.appendChild(p);
+          engine.openGate(); // never trap the reader behind a broken step
+          updateChrome();
+        }
+      }
+      var quotes = Array.isArray(step.quotes) ? step.quotes : [];
+      if (quotes.length && root.UI && root.UI.readFirst) {
+        var rf = root.UI.readFirst(step.id, quotes, function () {
+          if (mine !== token) return;
+          build();
+          if (motion && content.scrollIntoView) content.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        body.appendChild(rf.el);
+        body.appendChild(content);
+        if (rf.done) build();
+        else api.setHint('Read the quote, then press \u201cI have read it\u201d');
+      } else {
+        body.appendChild(content);
+        build();
       }
       store('set', engine.state().index);
     }

@@ -127,7 +127,7 @@
   }
 
   Reg.register({
-    id: 's8-break', part: 2, minutes: 5, title: 'Then something breaks', gated: true,
+    id: 's8-break', part: 2, minutes: 5, title: 'Then something breaks', gated: true, quotes: ['q10'],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
@@ -184,7 +184,7 @@
   });
 
   Reg.register({
-    id: 's9-freeze', part: 2, minutes: 4, title: 'Watch it fill', gated: true,
+    id: 's9-freeze', part: 2, minutes: 4, title: 'Watch it fill', gated: true, quotes: ['q12'],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to finish');

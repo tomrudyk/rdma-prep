@@ -148,6 +148,47 @@
     return d;
   }
 
+  // The opening of every page: the paper's own words, open, with a button. The rest of the page (summary, toy,
+  // question) is only built after the reader presses it. Remembered for this browser session.
+  var READ_KEY = 'rdma.read.';
+  function readStore(op, id) {
+    try {
+      var s = root.sessionStorage;
+      if (!s) return false;
+      if (op === 'get') return s.getItem(READ_KEY + id) === '1';
+      s.setItem(READ_KEY + id, '1');
+    } catch (e) { /* storage blocked: the quote is shown again after a refresh */ }
+    return false;
+  }
+  function readFirst(id, ids, onContinue) {
+    var wrap = el('section', 'readfirst');
+    wrap.setAttribute('aria-label', 'Read the paper first');
+    var already = readStore('get', id);
+    var lead = el('p', 'readfirst-lead', already ? 'The quote from the paper. Open it again any time.'
+      : 'Start with the paper. Read the quote below in the authors\u2019 own words, then continue.');
+    wrap.appendChild(lead);
+    var det = paper(ids);
+    if (!already) { det.setAttribute('open', ''); det.open = true; }
+    wrap.appendChild(det);
+    var btn = null;
+    function release() {
+      if (btn && btn.parentNode) btn.parentNode.removeChild(btn);
+      btn = null;
+      det.removeAttribute('open'); det.open = false;
+      lead.textContent = 'The quote from the paper. Open it again any time.';
+      readStore('set', id);
+      if (typeof onContinue === 'function') onContinue();
+    }
+    if (already) { det.removeAttribute('open'); det.open = false; }
+    else {
+      btn = el('button', 'btn-next btn-continue', 'I have read it');
+      btn.type = 'button';
+      btn.addEventListener('click', release);
+      wrap.appendChild(btn);
+    }
+    return { el: wrap, done: already, release: release };
+  }
+
   function caption(text) { return el('p', 'caption', text); }
 
   // Device-pixel-ratio aware canvas. Draw in CSS pixels (w x h); the backing store is scaled.
@@ -166,7 +207,7 @@
     return { canvas: c, ctx: ctx, w: w, h: h };
   }
 
-  var UI = { el: el, chip: chip, thinkQuestion: thinkQuestion, quiz: quiz, gateAll: gateAll, paper: paper, caption: caption, canvas: canvas };
+  var UI = { el: el, chip: chip, thinkQuestion: thinkQuestion, quiz: quiz, gateAll: gateAll, readFirst: readFirst, paper: paper, caption: caption, canvas: canvas };
   root.UI = UI;
   if (typeof module !== 'undefined' && module.exports) module.exports = UI;
 })(typeof window !== 'undefined' ? window : globalThis);
