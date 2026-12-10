@@ -160,15 +160,13 @@
     } catch (e) { /* storage blocked: the quote is shown again after a refresh */ }
     return false;
   }
-  function readFirst(id, ids, onContinue, words) {
+  function readFirst(id, ids, onContinue) {
     var wrap = el('section', 'readfirst');
     wrap.setAttribute('aria-label', 'Read the paper first');
     var already = readStore('get', id);
     var lead = el('p', 'readfirst-lead', already ? 'The quote from the paper. Open it again any time.'
       : 'Start with the paper. Read the quote below in the authors\u2019 own words, then continue.');
     wrap.appendChild(lead);
-    // Words the quote uses, explained before the reader meets them
-    (Array.isArray(words) ? words : []).forEach(function (w) { wrap.appendChild(chip(w.word, w.text)); });
     var det = paper(ids);
     if (!already) { det.setAttribute('open', ''); det.open = true; }
     wrap.appendChild(det);

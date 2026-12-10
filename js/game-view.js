@@ -73,10 +73,10 @@
     ctx.fill();
   }
 
-  function layout(W, maxLanes, lanes, victim, n) {
+  function layout(W, maxLanes, lanes, victim, n, bufs) {
     var narrow = W < 520;
     var sbw = narrow ? 62 : 100;
-    var swx = sbw + (narrow ? 50 : 150), sww = narrow ? 86 : 120;
+    var swx = sbw + (narrow ? (bufs ? 76 : 50) : (bufs ? 210 : 150)), sww = narrow ? 86 : 120;
     var rcw = narrow ? 62 : 104, rcx = W - rcw - 4;
     var laneMax = narrow ? 34 : 38;
     var top = 40, bottom = 12;
@@ -84,8 +84,10 @@
     var avail = H - top - bottom;
     var laneH = Math.min(laneMax + 8, avail / lanes);
     var y0 = top + (avail - lanes * laneH) / 2;
+    // bufs: the senders first meet Switch 1; its one output port feeds Switch 2 (the switch with the buffer)
+    var span = swx - (sbw + 4), s1x = sbw + 4 + span * 0.14, s1w = narrow ? 16 : 44;
     return { W: W, H: H, narrow: narrow, sbw: sbw, swx: swx, sww: sww, rcw: rcw, rcx: rcx, laneH: laneH, y0: y0,
-      boxH: Math.min(30, laneH - 5), lanes: lanes, n: n, victim: victim };
+      boxH: Math.min(30, laneH - 5), lanes: lanes, n: n, victim: victim, bufs: !!bufs, s1x: s1x, s1w: s1w };
   }
 
   function mount(container, opts) {
@@ -251,7 +253,7 @@
     if (bufs) {
       var portKey = U.el('p', 'legend-line');
       portKey.appendChild(U.el('span', 'legend-swatch legend-port', ''));
-      portKey.appendChild(U.el('span', 'legend-text', 'P1 to P4 are ports of the switch, one for each sender\u2019s cable. A PAUSE is sent out of a port, to the sender at the other end of that cable. It stops everything on that port, and only on the ports of this switch.'));
+      portKey.appendChild(U.el('span', 'legend-text', 'All four senders send into Switch 1, which sends everything out of one port, P, to Switch 2. When Switch 2\u2019s input buffer fills, its PAUSE goes to that one port, so all four flows stop together. (Then Switch 1\u2019s own buffer fills and it pauses the senders. Page 4 shows that part.)'));
       legend.appendChild(portKey);
     }
     if (has('signal')) {
@@ -274,7 +276,7 @@
         if (r && r.width > 0) w = r.width;
       } catch (e) { /* keep the default */ }
       w = Math.max(300, Math.min(720, Math.floor(w)));
-      var next = layout(w, maxLanes(), lanesCount(), victim, state.senders.length);
+      var next = layout(w, maxLanes(), lanesCount(), victim, state.senders.length, bufs);
       var dpr = Math.max(1, Math.min(3, root.devicePixelRatio || 1));
       var same = L && L.W === next.W && L.H === next.H;
       L = next;
@@ -311,23 +313,44 @@
         ctx.strokeStyle = s.paused ? C.signal : C.line;
         ctx.lineWidth = 2.5;
         if (ctx.setLineDash) ctx.setLineDash(s.paused ? [3, 6] : []);
-        ctx.beginPath(); ctx.moveTo(sx1, laneY(i)); ctx.lineTo(sx2, laneY(i)); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(sx1, laneY(i)); ctx.lineTo(bufs ? L.s1x : sx2, laneY(i)); ctx.stroke();
       }
       if (ctx.setLineDash) ctx.setLineDash([]);
       var ox1 = L.swx + L.sww, ox2 = L.rcx;
       ctx.strokeStyle = C.line; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(ox1, cyMid); ctx.lineTo(ox2, cyMid); ctx.stroke();
       if (bufs) {
-        // data goes right (grey arrowheads); PAUSE goes back left, from the input buffer to every sender on the port
-        for (i = 0; i < n; i++) {
-          arrowHead(ctx, sx1 + (sx2 - sx1) * 0.66, laneY(i), 1, 6, C.muted);
-          if (s.paused) arrowHead(ctx, sx1 + (sx2 - sx1) * 0.3, laneY(i) - 9, -1, 7, C.signal);
+        // Switch 1 collects the four flows and sends them out of ONE port to Switch 2.
+        var mx1 = L.s1x + L.s1w, mx2 = L.swx;
+        var s1h = yBot - yTop + 12;
+        rr(ctx, L.s1x, yTop - 6, L.s1w, s1h, 10);
+        ctx.fillStyle = s.paused ? C.signalSoft : C.paper; ctx.fill();
+        ctx.lineWidth = 2.5; ctx.strokeStyle = s.paused ? C.signal : C.ink; ctx.stroke();
+        ctx.fillStyle = C.ink; ctx.font = '700 ' + (narrow ? 11 : 13) + 'px ' + SANS; ctx.textAlign = 'center';
+        ctx.fillText(narrow ? 'S1' : 'Switch 1', L.s1x + L.s1w / 2, yTop - 17);
+        // the single link out of Switch 1: thick, because all four flows share it
+        ctx.strokeStyle = s.paused ? C.signal : C.line; ctx.lineWidth = 5;
+        if (ctx.setLineDash) ctx.setLineDash(s.paused ? [4, 6] : []);
+        ctx.beginPath(); ctx.moveTo(mx1, cyMid); ctx.lineTo(mx2, cyMid); ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
+        arrowHead(ctx, mx1 + (mx2 - mx1) * 0.62, cyMid, 1, 7, C.muted);
+        if (s.paused) arrowHead(ctx, mx1 + (mx2 - mx1) * 0.3, cyMid - 11, -1, 8, C.signal);
+        // the one port: the end of that link on Switch 2
+        var pw2 = narrow ? 18 : 24;
+        rr(ctx, mx2 - pw2 / 2, cyMid - 10, pw2, 20, 5);
+        ctx.fillStyle = s.paused ? C.signal : C.ink; ctx.fill();
+        ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.font = '700 ' + (narrow ? 10 : 12) + 'px ' + SANS; ctx.textAlign = 'center';
+        ctx.fillText('P', mx2, cyMid);
+        if (!narrow) {
+          ctx.fillStyle = C.muted; ctx.font = '600 11px ' + SANS;
+          ctx.fillText('one port', (mx1 + mx2) / 2, cyMid + 22);
+          if (s.paused) { ctx.fillStyle = C.signalDeep; ctx.font = '700 11px ' + SANS; ctx.fillText('PAUSE', mx1 + (mx2 - mx1) * 0.3, cyMid - 24); }
         }
         arrowHead(ctx, ox1 + (ox2 - ox1) * 0.6, cyMid, 1, 6, C.muted);
         if (!narrow) {
           ctx.fillStyle = C.muted; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'center';
           ctx.fillText('data', (ox1 + ox2) / 2, cyMid - 12);
-          if (s.paused) { ctx.fillStyle = C.signalDeep; ctx.fillText('PAUSE', sx1 + (sx2 - sx1) * 0.3 - 2, yTop - 2); }
         }
       }
 
@@ -384,7 +407,7 @@
       var mBot = victim ? laneY(n) + L.boxH / 2 : yBot;   // with an innocent flow, the buffer column reaches its lane too
       var mh = Math.max(30, mBot - yTop - 52);
       var mw = narrow ? 24 : 34, mx = narrow ? L.swx + (L.sww - mw) / 2 : L.swx + 14, my = yTop + 22;
-      ctx.fillText('Switch', L.swx + L.sww / 2, yTop + 8);
+      ctx.fillText(bufs ? (narrow ? 'S2' : 'Switch 2') : 'Switch', L.swx + L.sww / 2, yTop + 8);
       var fillFrac = s.capacity > 0 ? Math.max(0, Math.min(1, s.queue / s.capacity)) : 0;
       ctx.fillStyle = C.mist2; rr(ctx, mx, my, mw, mh, 5); ctx.fill();
       if (fillFrac > 0) {
@@ -411,18 +434,6 @@
         if (!narrow) { ctx.fillStyle = C.ink; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'left'; ctx.fillText('warn', mx + mw + 9, wy); }
       }
 
-      // ports: each sender's cable ends at its own port on the switch edge. PAUSE is sent out of a port.
-      if (bufs) {
-        for (i = 0; i < n; i++) {
-          var pcy = laneY(i), pw2 = narrow ? 16 : 22;
-          rr(ctx, L.swx - pw2 / 2, pcy - 9, pw2, 18, 4);
-          ctx.fillStyle = s.paused ? C.signal : C.ink; ctx.fill();
-          ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke();
-          ctx.fillStyle = '#fff'; ctx.font = '700 ' + (narrow ? 9 : 10) + 'px ' + SANS; ctx.textAlign = 'center';
-          ctx.fillText('P' + (i + 1), L.swx, pcy);
-        }
-      }
-
       // receiver
       var rh = Math.min(64, Math.max(40, yBot - yTop));
       rr(ctx, L.rcx, cyMid - rh / 2, L.rcw, rh, 10);
@@ -436,7 +447,16 @@
         var p = s.packets[i];
         if (p.from >= n) continue;
         var px, py, col = C.ink, rad = narrow ? 3.5 : 4.5;
-        if (p.leg === 'in') {
+        if (p.leg === 'in' && bufs) {
+          // sender -> Switch 1 -> (one port) -> Switch 2: a path with three parts
+          var db = p.from === 0 ? 1 : 2;
+          var tb = Math.min(1, Math.max(0, p.pos + (motion ? f / db : 0)));
+          var ly = laneY(p.from), my = cyMid + (p.from - (n - 1) / 2) * (narrow ? 2 : 2.5);
+          var l1 = L.s1x - (sx1 + 3), l2 = L.s1w, l3 = L.swx - (L.s1x + L.s1w) - 6, tot = l1 + l2 + l3, dd = tb * tot;
+          if (dd <= l1) { px = sx1 + 3 + dd; py = ly; }
+          else if (dd <= l1 + l2) { var u = (dd - l1) / l2; px = L.s1x + l2 * u; py = ly + (my - ly) * u; }
+          else { px = L.s1x + l2 + (dd - l1 - l2); py = my; }
+        } else if (p.leg === 'in') {
           var d = p.from === 0 ? 1 : 2;
           var t = Math.min(1, Math.max(0, p.pos + (motion ? f / d : 0)));
           px = sx1 + 3 + span1 * t; py = laneY(p.from);
