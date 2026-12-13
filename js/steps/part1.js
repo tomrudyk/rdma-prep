@@ -94,6 +94,7 @@
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
       text(el, 'RDMA network cards expect every packet to arrive, so the network is built to be lossless: it never throws a packet away. A switch has only a small buffer. When that buffer is nearly full, the switch sends a PAUSE message upstream, and when there is room again it sends RESUME.');
+      el.appendChild(U.chip('RoCE', 'RDMA over Converged Ethernet: RDMA carried over ordinary Ethernet switches. RoCEv2 is the version that also works across IP-routed networks, and it is the one the paper uses.'));
       el.appendChild(U.chip('Lossless', 'a network that does not drop packets, even when it is busy.'));
       el.appendChild(U.chip('PFC', 'Priority Flow Control: the switch can tell a sender to PAUSE and later to RESUME.'));
       var toy = toys().lossCompare(el, { motion: api.motion });
