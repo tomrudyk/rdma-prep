@@ -138,7 +138,7 @@
   Reg.register({
     id: 's4-victim', part: 1, minutes: 4, title: 'Head-of-line blocking: innocent flows suffer', gated: true, quotes: ['q04'],
     figure: {
-      src: 'assets/figures/victim-topology.png',
+      src: 'assets/figures/victim-topology.png', width: 753, height: 526, title: 'Fig. 4(a): victim-flow topology',
       alt: 'Network topology of the paper\u2019s victim-flow experiment: two spine switches S1 and S2, four leaf switches L1 to L4, four top-of-rack switches T1 to T4. Hosts H11 to H14 and the victim sender VS are under T1, the victim receiver VR is under T2, hosts H31 and H32 are under T3, and the receiver R is under T4. Coloured arrows trace the paths.',
       caption: 'The paper\u2019s Fig. 4(a): H11 to H14 send to R, the victim VS sends to VR, and H31 and H32 also send to R.',
     },

@@ -132,7 +132,7 @@
   }
 
   // Collapsed "Read the paper" block with one or more quotes (image + citation).
-  function paper(ids, rootPath, side) {
+  function paper(ids, rootPath) {
     var list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
     var d = el('details', 'paper');
     var s = el('summary', 'paper-summary');
@@ -143,22 +143,30 @@
     d.appendChild(s);
     var body = el('div', 'paper-body');
     var Ex = excerpts();
-    var quotesHtml = list.map(function (id) { return Ex ? Ex.html(id, rootPath == null ? '' : rootPath) : ''; }).join('');
-    if (side && side.src) {
-      // a figure from the paper to the right of the quote (below it on a narrow screen)
-      body.className += ' has-side';
-      var qbox = el('div', 'paper-quotes');
-      qbox.innerHTML = quotesHtml;
-      body.appendChild(qbox);
-      var fig = el('figure', 'paper-side');
-      var img = el('img', 'paper-side-img');
-      img.src = side.src;
-      img.alt = side.alt || '';
-      img.setAttribute('loading', 'lazy');
-      fig.appendChild(img);
-      if (side.caption) fig.appendChild(el('figcaption', '', side.caption));
-      body.appendChild(fig);
-    } else body.innerHTML = quotesHtml;
+    body.innerHTML = list.map(function (id) { return Ex ? Ex.html(id, rootPath == null ? '' : rootPath) : ''; }).join('');
+    d.appendChild(body);
+    return d;
+  }
+
+  // A figure from the paper in its own collapsible window (below the quote, full size).
+  function figureWindow(fig) {
+    var d = el('details', 'paper paper-figure');
+    var sm = el('summary', 'paper-summary');
+    var label = el('span', 'paper-label');
+    label.appendChild(el('span', 'paper-title', 'Figure from the paper'));
+    label.appendChild(el('span', 'paper-count', fig.title || '1 figure'));
+    sm.appendChild(label);
+    d.appendChild(sm);
+    var body = el('div', 'paper-body');
+    var f = el('figure', 'paper-fig');
+    var img = el('img', 'paper-fig-img');
+    img.src = fig.src;
+    img.alt = fig.alt || '';
+    if (fig.width) img.setAttribute('width', String(fig.width));
+    if (fig.height) img.setAttribute('height', String(fig.height));
+    f.appendChild(img);
+    if (fig.caption) f.appendChild(el('figcaption', '', fig.caption));
+    body.appendChild(f);
     d.appendChild(body);
     return d;
   }
@@ -182,18 +190,22 @@
     var lead = el('p', 'readfirst-lead', already ? 'The quote from the paper. Open it again any time.'
       : 'Start with the paper. Read the quote below in the authors\u2019 own words, then continue.');
     wrap.appendChild(lead);
-    var det = paper(ids, '', figure);
+    var det = paper(ids);
+    var figWin = figure && figure.src ? figureWindow(figure) : null;
     if (!already) { det.setAttribute('open', ''); det.open = true; }
     wrap.appendChild(det);
+    if (figWin) wrap.appendChild(figWin);
     var btn = null;
     function release() {
       if (btn && btn.parentNode) btn.parentNode.removeChild(btn);
       btn = null;
       det.removeAttribute('open'); det.open = false;
+      if (figWin) { figWin.removeAttribute('open'); figWin.open = false; }
       lead.textContent = 'The quote from the paper. Open it again any time.';
       readStore('set', id);
       if (typeof onContinue === 'function') onContinue();
     }
+    if (figWin && !already) { figWin.setAttribute('open', ''); figWin.open = true; }
     if (already) { det.removeAttribute('open'); det.open = false; }
     else {
       btn = el('button', 'btn-next btn-continue', 'I have read it');
