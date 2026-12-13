@@ -169,7 +169,7 @@
           if (mine !== token) return;
           build();
           if (motion && content.scrollIntoView) content.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
+        }, step.figure);
         body.appendChild(rf.el);
         body.appendChild(content);
         if (rf.done) build();

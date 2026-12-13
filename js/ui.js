@@ -132,7 +132,7 @@
   }
 
   // Collapsed "Read the paper" block with one or more quotes (image + citation).
-  function paper(ids, rootPath) {
+  function paper(ids, rootPath, side) {
     var list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
     var d = el('details', 'paper');
     var s = el('summary', 'paper-summary');
@@ -143,7 +143,22 @@
     d.appendChild(s);
     var body = el('div', 'paper-body');
     var Ex = excerpts();
-    body.innerHTML = list.map(function (id) { return Ex ? Ex.html(id, rootPath == null ? '' : rootPath) : ''; }).join('');
+    var quotesHtml = list.map(function (id) { return Ex ? Ex.html(id, rootPath == null ? '' : rootPath) : ''; }).join('');
+    if (side && side.src) {
+      // a figure from the paper to the right of the quote (below it on a narrow screen)
+      body.className += ' has-side';
+      var qbox = el('div', 'paper-quotes');
+      qbox.innerHTML = quotesHtml;
+      body.appendChild(qbox);
+      var fig = el('figure', 'paper-side');
+      var img = el('img', 'paper-side-img');
+      img.src = side.src;
+      img.alt = side.alt || '';
+      img.setAttribute('loading', 'lazy');
+      fig.appendChild(img);
+      if (side.caption) fig.appendChild(el('figcaption', '', side.caption));
+      body.appendChild(fig);
+    } else body.innerHTML = quotesHtml;
     d.appendChild(body);
     return d;
   }
@@ -160,14 +175,14 @@
     } catch (e) { /* storage blocked: the quote is shown again after a refresh */ }
     return false;
   }
-  function readFirst(id, ids, onContinue) {
+  function readFirst(id, ids, onContinue, figure) {
     var wrap = el('section', 'readfirst');
     wrap.setAttribute('aria-label', 'Read the paper first');
     var already = readStore('get', id);
     var lead = el('p', 'readfirst-lead', already ? 'The quote from the paper. Open it again any time.'
       : 'Start with the paper. Read the quote below in the authors\u2019 own words, then continue.');
     wrap.appendChild(lead);
-    var det = paper(ids);
+    var det = paper(ids, '', figure);
     if (!already) { det.setAttribute('open', ''); det.open = true; }
     wrap.appendChild(det);
     var btn = null;

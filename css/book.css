@@ -729,3 +729,11 @@ body[data-view="intro"] .controls { display: none; }
 .algo-text { margin: .15rem 0 0; font-size: 1.02rem; line-height: 1.5; color: var(--text); }
 .algo-foot { margin: 1rem 0 0; padding-top: .8rem; border-top: 1px solid var(--line); font-weight: 600; color: var(--ink); }
 .legend-port { width: 1.4rem; height: 1rem; border-radius: 4px; background: var(--ink); transform: translateY(.1rem); }
+
+/* ---------- a figure from the paper beside the quote ---------- */
+.paper-body.has-side { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 1.25rem 1.5rem; align-items: start; }
+.paper-body.has-side .paper-quotes .quote:first-child { margin-top: 1.1rem; }
+.paper-side { margin: 1.1rem 0 0; }
+.paper-side-img { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--mist-2); border-radius: var(--radius-s); }
+.paper-side figcaption { margin-top: .5rem; font-size: .85rem; line-height: 1.45; color: var(--muted); }
+@media (max-width: 760px) { .paper-body.has-side { grid-template-columns: 1fr; } }
