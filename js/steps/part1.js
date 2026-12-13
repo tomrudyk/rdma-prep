@@ -116,14 +116,14 @@
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
-      text(el, 'Four senders send into Switch 1, and Switch 1 sends all of their packets out of one port, P, to Switch 2. Press Congest and watch the input buffer of Switch 2. When it gets too full, Switch 2 sends a PAUSE to port P, not to the whole switch and not to one flow, so every flow on that port stops, even a flow that did nothing wrong.');
+      text(el, 'Four senders send into Switch 1, and Switch 1 sends all of their packets over one cable to port P1 of Switch 2, which has other ports too. Press Congest and watch the input buffer of Switch 2. When it gets too full, Switch 2 sends a PAUSE to port P1, not to its other ports and not to the whole switch and not to one flow, so every flow on that port stops, even a flow that did nothing wrong.');
       el.appendChild(U.chip('Port', 'one connection point of a switch: a cable plugs into it. A PAUSE is sent on a port, to the device at the other end of that cable.'));
       var game = gv().mount(el, { config: { signal: false, senders: 4 }, controls: [], congest: true, buffers: true, motion: api.motion });
       el.appendChild(U.quiz({
         id: 's3', question: 'Switch 2\u2019s input buffer fills up. What does its PAUSE apply to?',
         options: [
           { text: 'Only the one flow that sent the most.', why: 'PAUSE works per port, not per flow, so the switch cannot single out one flow.' },
-          { text: 'The port that feeds the full buffer: every flow on it stops, whether or not it caused the jam.', correct: true, why: 'PAUSE is per port (and priority), not per switch and not per flow. All four flows share port P, so they all stop together, and an innocent flow on that port would stop too.' },
+          { text: 'The port that feeds the full buffer: every flow on it stops, whether or not it caused the jam.', correct: true, why: 'PAUSE is per port (and priority), not per switch and not per flow. All four flows share port P1, so they all stop together, and an innocent flow on that port would stop too.' },
           { text: 'Both switches stop, on every port.', why: 'The PAUSE goes only to the port whose traffic fills the buffer. PAUSE is per port, not per switch.' },
           { text: 'Nobody: the switch just drops the extra packets.', why: 'A lossless network does not drop. It uses PAUSE instead.' },
         ],

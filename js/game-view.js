@@ -253,7 +253,7 @@
     if (bufs) {
       var portKey = U.el('p', 'legend-line');
       portKey.appendChild(U.el('span', 'legend-swatch legend-port', ''));
-      portKey.appendChild(U.el('span', 'legend-text', 'All four senders send into Switch 1, which sends everything out of one port, P, to Switch 2. When Switch 2\u2019s input buffer fills, its PAUSE goes to that one port, so all four flows stop together. (Then Switch 1\u2019s own buffer fills and it pauses the senders. Page 4 shows that part.)'));
+      portKey.appendChild(U.el('span', 'legend-text', 'All four senders send into Switch 1, which sends everything over one cable to port P1 of Switch 2. Switch 2 has other ports too (P2, P3), but no cable from Switch 1 reaches them. When Switch 2\u2019s input buffer fills, its PAUSE goes to P1 only, so all four flows stop together. (Then Switch 1\u2019s own buffer fills and it pauses the senders. Page 4 shows that part.)'));
       legend.appendChild(portKey);
     }
     if (has('signal')) {
@@ -335,16 +335,9 @@
         if (ctx.setLineDash) ctx.setLineDash([]);
         arrowHead(ctx, mx1 + (mx2 - mx1) * 0.62, cyMid, 1, 7, C.muted);
         if (s.paused) arrowHead(ctx, mx1 + (mx2 - mx1) * 0.3, cyMid - 11, -1, 8, C.signal);
-        // the one port: the end of that link on Switch 2
-        var pw2 = narrow ? 18 : 24;
-        rr(ctx, mx2 - pw2 / 2, cyMid - 10, pw2, 20, 5);
-        ctx.fillStyle = s.paused ? C.signal : C.ink; ctx.fill();
-        ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke();
-        ctx.fillStyle = '#fff'; ctx.font = '700 ' + (narrow ? 10 : 12) + 'px ' + SANS; ctx.textAlign = 'center';
-        ctx.fillText('P', mx2, cyMid);
         if (!narrow) {
           ctx.fillStyle = C.muted; ctx.font = '600 11px ' + SANS;
-          ctx.fillText('one port', (mx1 + mx2) / 2, cyMid + 22);
+          ctx.fillText('one cable, one port', (mx1 + mx2) / 2, cyMid + 22);
           if (s.paused) { ctx.fillStyle = C.signalDeep; ctx.font = '700 11px ' + SANS; ctx.fillText('PAUSE', mx1 + (mx2 - mx1) * 0.3, cyMid - 24); }
         }
         arrowHead(ctx, ox1 + (ox2 - ox1) * 0.6, cyMid, 1, 6, C.muted);
@@ -432,6 +425,33 @@
         ctx.beginPath(); ctx.moveTo(mx - 6, wy); ctx.lineTo(mx + mw + 6, wy); ctx.stroke();
         if (ctx.setLineDash) ctx.setLineDash([]);
         if (!narrow) { ctx.fillStyle = C.ink; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'left'; ctx.fillText('warn', mx + mw + 9, wy); }
+      }
+
+      // Switch 2's ports, drawn on top of its edge: P1 is the one cable from Switch 1. The other ports
+      // have no cable from Switch 1, so a PAUSE to P1 does not touch them.
+      if (bufs) {
+        var pw2 = narrow ? 20 : 26, mxp = L.swx;
+        var portAt = function (y, label, used) {
+          if (!used) {
+            ctx.strokeStyle = C.line; ctx.lineWidth = 2.5;
+            if (ctx.setLineDash) ctx.setLineDash([3, 4]);
+            ctx.beginPath(); ctx.moveTo(mxp - pw2 / 2, y); ctx.lineTo(mxp - pw2 / 2 - (narrow ? 8 : 20), y); ctx.stroke();
+            if (ctx.setLineDash) ctx.setLineDash([]);
+          }
+          rr(ctx, mxp - pw2 / 2, y - 10, pw2, 20, 5);
+          ctx.fillStyle = used ? (s.paused ? C.signal : C.ink) : C.mist2; ctx.fill();
+          ctx.lineWidth = 1.5; ctx.strokeStyle = used ? '#fff' : C.line; ctx.stroke();
+          ctx.fillStyle = used ? '#fff' : C.muted; ctx.font = '700 ' + (narrow ? 10 : 12) + 'px ' + SANS; ctx.textAlign = 'center';
+          ctx.fillText(label, mxp, y);
+        };
+        var gap = Math.max(34, (yBot - yTop) / 2 - 14);
+        portAt(cyMid, 'P1', true);
+        portAt(cyMid - gap, 'P2', false);
+        portAt(cyMid + gap, 'P3', false);
+        if (!narrow) {
+          ctx.fillStyle = C.muted; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'right';
+          ctx.fillText('other ports, no cable', mxp - pw2 / 2 - 24, cyMid - gap - 14);
+        }
       }
 
       // receiver
