@@ -78,16 +78,16 @@
       return r;
     }
     box.appendChild(U.el('p', 'cmp-title', 'How one message travels from machine A to machine B'));
-    box.appendChild(row('TCP/IP (software stack)', 'tcp', [
-      { text: 'App A' }, { text: 'OS stack + CPU', cls: 'is-cpu' }, { text: 'NIC' },
+    box.appendChild(row('TCP (runs on the CPU)', 'tcp', [
+      { text: 'App A' }, { text: 'TCP/IP stack on the CPU', cls: 'is-cpu' }, { text: 'NIC' },
       { text: 'Network', cls: 'is-net' },
-      { text: 'NIC' }, { text: 'OS stack + CPU', cls: 'is-cpu' }, { text: 'App B' },
+      { text: 'NIC' }, { text: 'TCP/IP stack on the CPU', cls: 'is-cpu' }, { text: 'App B' },
     ], 'The CPU of both machines handles every packet.'));
-    box.appendChild(row('RDMA (network card hardware)', 'rdma', [
+    box.appendChild(row('RoCEv2 (RDMA in the network card)', 'rdma', [
       { text: 'Memory A' }, { text: 'NIC', cls: 'is-nic' },
       { text: 'Network', cls: 'is-net' },
       { text: 'NIC', cls: 'is-nic' }, { text: 'Memory B' },
-    ], 'The network cards copy data from memory to memory. The CPU and the OS stack stay out of the way.'));
+    ], 'The network cards run the protocol and copy data from memory to memory. The CPU and the TCP/IP stack stay out of the way.'));
     container.appendChild(box);
     return { destroy: function () { if (box.parentNode) box.parentNode.removeChild(box); } };
   }
