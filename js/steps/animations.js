@@ -78,12 +78,12 @@
       return r;
     }
     box.appendChild(U.el('p', 'cmp-title', 'How one message travels from machine A to machine B'));
-    box.appendChild(row('TCP', 'tcp', [
+    box.appendChild(row('TCP/IP (software stack)', 'tcp', [
       { text: 'App A' }, { text: 'OS stack + CPU', cls: 'is-cpu' }, { text: 'NIC' },
       { text: 'Network', cls: 'is-net' },
       { text: 'NIC' }, { text: 'OS stack + CPU', cls: 'is-cpu' }, { text: 'App B' },
     ], 'The CPU of both machines handles every packet.'));
-    box.appendChild(row('RDMA', 'rdma', [
+    box.appendChild(row('RDMA (network card hardware)', 'rdma', [
       { text: 'Memory A' }, { text: 'NIC', cls: 'is-nic' },
       { text: 'Network', cls: 'is-net' },
       { text: 'NIC', cls: 'is-nic' }, { text: 'Memory B' },

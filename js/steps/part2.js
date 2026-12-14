@@ -202,7 +202,7 @@
 
       var toy = ringToy(el, api, {
         state: api.motion ? begin : frozenState(begin),
-        tick: 0.3,
+        tick: 0.18,   // fast on purpose: the buffers are small, so the freeze comes within about 15 seconds
         advance: function (s) { return R.isFrozen(s) ? null : R.step(s); },
         onStop: function () { showEnd(true); },
       });

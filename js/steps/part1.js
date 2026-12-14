@@ -19,25 +19,25 @@
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
-      text(el, 'Datacenters need 40 Gbps or more, delays under 10 microseconds per hop, and very little CPU time. TCP burns a lot of CPU and is slow. RDMA is a different way to send data, not a faster TCP: the network card moves data straight from the memory of one machine to the memory of another.');
+      text(el, 'Datacenters need 40 Gbps or more, delays under 10 microseconds per hop, and very little CPU time. The usual way to move data is the TCP/IP software stack, which burns a lot of CPU and is slow. RDMA is not another software protocol: the work is done by the network card hardware, which moves data straight from the memory of one machine to the memory of another.');
       el.appendChild(U.chip('RDMA', 'Remote Direct Memory Access: the network card copies data straight into the memory of another machine, without the CPU.'));
       var paths = anims().pathsDiagram(el);
       var bars = anims().compareBars(el, [
-        { title: 'CPU usage: TCP vs RDMA', max: 100,
+        { title: 'CPU usage: TCP/IP software vs RDMA network card', max: 100,
           axis: [{ at: 0, label: '0%' }, { at: 50, label: '50%' }, { at: 100, label: '100% of the CPU' }], items: [
-          { label: 'TCP', value: 20, text: 'over 20%', tone: 'navy' },
-          { label: 'RDMA', value: 3, text: 'under 3%', tone: 'ink' }] },
-        { title: 'Latency: TCP vs RDMA (2 KB message)', max: 50,
+          { label: 'TCP/IP stack', value: 20, text: 'over 20%', tone: 'navy' },
+          { label: 'RDMA card', value: 3, text: 'under 3%', tone: 'ink' }] },
+        { title: 'Latency for a 2 KB message: TCP/IP software vs RDMA network card', max: 50,
           axis: [{ at: 0, label: '0' }, { at: 25, label: '25 \u00b5s' }, { at: 50, label: '50 \u00b5s' }], items: [
-          { label: 'TCP', value: 25.4, text: '25.4 \u00b5s', tone: 'navy' },
-          { label: 'RDMA', value: 1.7, text: '1.7 \u00b5s', tone: 'ink' }] },
+          { label: 'TCP/IP stack', value: 25.4, text: '25.4 \u00b5s', tone: 'navy' },
+          { label: 'RDMA card', value: 1.7, text: '1.7 \u00b5s', tone: 'ink' }] },
       ]);
       el.appendChild(U.quiz({
-        id: 's1', question: 'What does RDMA mainly save compared with TCP?',
+        id: 's1', question: 'What does the RDMA network card mainly save compared with the TCP/IP software stack?',
         options: [
           { text: 'It makes the cables carry more bits per second.', why: 'The link speed is the same in both cases. The difference is who moves the data.' },
           { text: 'CPU time and delay, because the network card moves the data directly.', correct: true, why: 'The card copies data memory to memory, so the OS stack and the CPU are not in the data path.' },
-          { text: 'It is TCP with a faster retransmission timer.', why: 'RDMA is not TCP at all. It replaces the TCP/IP stack on the host with work done in the network card.' },
+          { text: 'It is TCP with a faster retransmission timer.', why: 'RDMA is not a faster version of TCP. The TCP/IP stack is software running on the host CPU. RDMA does the work in the network card hardware.' },
         ],
         onSolved: function () { done('quiz'); },
       }));

@@ -27,9 +27,9 @@
   // (a clear stretch of circulation with rising buffers before anything else happens).
 
   var IDS = ['A', 'B', 'C', 'D'];
-  var DEFAULTS = { capacity: 20, pfcThreshold: 14, injectPerTick: 0.5 };
+  var DEFAULTS = { capacity: 10, pfcThreshold: 7, injectPerTick: 0.5 };
   var RELEASE_GAP = 2;
-  var FREEZE_TICKS = 20;
+  var FREEZE_TICKS = 10;
   var OUT = 'out';   // D's table entry when healthy: leave the network
   var LOOP = 'A';    // D's table entry when broken: back to switch A
 

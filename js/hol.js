@@ -7,7 +7,7 @@
   //   T1 -> L1 is one shared link. From L1 the H packets go on to T4 -> R (R is slow: the jam),
   //   the VS packets go on to T2 -> VR (a free path).
   //
-  // Every switch has an input buffer of 10 spots. When a buffer reaches PAUSE_AT it tells the device
+  // Every switch has a buffer of 10 spots (an input buffer; at T1, which cannot send on the paused link, it is shown as the output buffer). When a buffer reaches PAUSE_AT it tells the device
   // upstream to PAUSE (all traffic on that link), and it lets it RESUME at RESUME_AT.
   // The pause therefore walks back one hop at a time: T4 pauses L1's link to T4, L1 fills and pauses T1,
   // T1 fills and pauses the senders. The innocent flow gets stuck in T1 behind the H packets.
@@ -158,7 +158,7 @@
     flow: 'The four senders push packets toward R. R is slow, so packets pile up in T4’s buffer.',
     t4: 'T4’s buffer is nearly full: T4 tells L1 to PAUSE the link to T4. L1’s buffer starts to fill with navy packets.',
     l1: 'L1’s buffer is nearly full: L1 tells T1 to PAUSE the shared link. T1 cannot send anything on it, not even the green packets.',
-    senders: 'T1’s buffer is nearly full too: T1 pauses the senders. The green flow is stuck behind navy packets, although its own path is free.',
+    senders: 'T1’s output buffer is nearly full too, because it cannot send on the paused link: T1 pauses the senders. The green flow is stuck behind navy packets, although its own path is free.',
   };
 
   function mount(container, opts) {
@@ -227,7 +227,7 @@
       ctx.fillStyle = C.ink; ctx.font = '700 15px ' + SANS; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(key.toUpperCase(), b[0] + b[2] / 2, b[1] + 16);
       ctx.fillStyle = C.muted; ctx.font = '600 10px ' + SANS;
-      ctx.fillText('input buffer (10 spots)', b[0] + b[2] / 2, BUFY[key] - 9);
+      ctx.fillText((key === 't1' ? 'output buffer' : 'input buffer') + ' (10 spots)', b[0] + b[2] / 2, BUFY[key] - 9);
       // 10 cells; the head (next to leave) is on the right
       var shown = q.length - (arrivals || 0);
       for (var i = 0; i < CELLS; i++) {
