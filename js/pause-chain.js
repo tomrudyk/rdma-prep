@@ -109,8 +109,8 @@
   // geometry of every buffer row: x of its left edge, y of its centre
   var ROWS = { in0: [S1.x + 8, ROWC[0]], in1: [S1.x + 8, ROWC[1]], in2: [S1.x + 8, ROWC[2]], in3: [S1.x + 8, ROWC[3]],
     out: [S1.x + S1.w - BW - 8, MID], p1: [S2.x + 8, MID], s2o: [S2.x + S2.w - BW - 8, MID] };
-  var LABEL = { in0: 'in 1 (from sender 1)', in1: 'in 2 (from sender 2)', in2: 'in 3 (from sender 3)', in3: 'in 4 (from sender 4)',
-    out: 'out (to Switch 2)', p1: 'in (port P1)', s2o: 'out (to R)' };
+  var LABEL = { in0: 'in · sender 1', in1: 'in · sender 2', in2: 'in · sender 3', in3: 'in · sender 4',
+    out: 'out · to Switch 2', p1: 'in · port P1', s2o: 'out · to R' };
 
   function ui() { return typeof root.UI !== 'undefined' ? root.UI : require('./ui.js'); }
   function anim() { return typeof root.Anim !== 'undefined' ? root.Anim : require('./anim.js'); }
@@ -212,11 +212,11 @@
       rr(ctx, b.x, b.y, b.w, b.h, 14);
       ctx.fillStyle = C.mist; ctx.fill();
       ctx.lineWidth = 2.5; ctx.strokeStyle = hot ? C.signal : C.ink; ctx.stroke();
-      ctx.fillStyle = C.ink; ctx.font = '700 17px ' + SANS; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = C.ink; ctx.font = '700 19px ' + SANS; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(title, b.x + b.w / 2, b.y + 20);
     }
     function pill(ctx, text, x, y) {
-      ctx.font = '700 12px ' + SANS;
+      ctx.font = '700 13px ' + SANS;
       var w = (ctx.measureText ? ctx.measureText(text).width : 40) + 12;
       rr(ctx, x - w / 2, y - 10, w, 20, 10);
       ctx.fillStyle = C.paper; ctx.fill();
@@ -230,7 +230,7 @@
       ctx.fillStyle = hot ? C.signalSoft : C.paper; ctx.fill();
       ctx.lineWidth = hot ? 2.5 : 1.2; ctx.strokeStyle = hot ? C.signal : C.line; ctx.stroke();
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.font = '700 11px ' + SANS; ctx.fillStyle = hot ? C.signalDeep : C.muted;
+      ctx.font = '700 12px ' + SANS; ctx.fillStyle = hot ? C.signalDeep : C.muted;
       ctx.fillText(LABEL[key] + (hot && !isIn ? ' · PAUSED' : ''), r[0] + 6, r[1] - 10);
       var shown = q.length - (arrivals || 0);
       for (var i = 0; i < CELLS; i++) {
@@ -298,9 +298,9 @@
         rr(ctx, b.x, b.y, b.w, b.h, 9);
         ctx.fillStyle = stopped ? C.signalSoft : C.mist; ctx.fill();
         ctx.lineWidth = stopped ? 2.5 : 1.5; ctx.strokeStyle = stopped ? C.signal : C.line; ctx.stroke();
-        ctx.fillStyle = C.ink; ctx.font = '700 13px ' + SANS; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = C.ink; ctx.font = '700 14px ' + SANS; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText('Sender ' + (i + 1), b.x + b.w / 2, b.y + 14);
-        ctx.font = '600 11px ' + SANS; ctx.fillStyle = stopped ? C.signalDeep : C.muted;
+        ctx.font = '600 12px ' + SANS; ctx.fillStyle = stopped ? C.signalDeep : C.muted;
         ctx.fillText(stopped ? 'PAUSED' : (s.run ? 'sending' : 'ready'), b.x + b.w / 2, b.y + 31);
       }
       rr(ctx, RCV.x, MID - RCV.h / 2, RCV.w, RCV.h, 10);
