@@ -7,6 +7,7 @@
   //
   //   WarnCompare.create({senders}?) -> state   (pure, DOM-free, JSON-serialisable)
   //   WarnCompare.step(state)        -> next state (one tick of all three runs)
+  //   WarnCompare.burst(state)       -> state where a lot of packets suddenly arrive in all three runs
   //   WarnCompare.counts(state)      -> [pauses of Early, Middle, Late]
   //   WarnCompare.mount(container, {motion, senders, speed}) -> {destroy, restart, setSenders, getState}
   //
@@ -14,6 +15,7 @@
 
   var RUNS = [{ key: 'low', label: 'Early' }, { key: 'mid', label: 'Middle' }, { key: 'high', label: 'Late' }];
   var SERIES_MAX = 4000;
+  var BURST_TOTAL = 20;   // packets that suddenly arrive, shared out over the senders (the switch queue holds 40)
   function game() { return typeof root.Game !== 'undefined' ? root.Game : require('./game.js').Game; }
   function ui() { return typeof root.UI !== 'undefined' ? root.UI : require('./ui.js'); }
   function anim() { return typeof root.Anim !== 'undefined' ? root.Anim : require('./anim.js'); }
@@ -22,7 +24,7 @@
     var n = opts && typeof opts.senders === 'number' ? opts.senders : 4;
     var G = game();
     return {
-      tick: 0, senders: G.create({ senders: n }).senders.length,
+      tick: 0, senders: G.create({ senders: n }).senders.length, bursts: [], burstSize: 0,
       runs: RUNS.map(function (r) {
         return { key: r.key, label: r.label, game: G.create({ signal: true, warn: r.key, senders: n }), series: [0] };
       }),
@@ -35,6 +37,20 @@
       r.game = G.step(r.game);
       if (r.series.length < SERIES_MAX) r.series.push(r.game.pauseCount);
     });
+    return s;
+  }
+  // A burst: every sender suddenly puts extra packets on its link, in all three runs at once. They travel and arrive
+  // like any other packets, so the switch marks them and PFC reacts to them exactly as it does to normal traffic.
+  function burst(prev) {
+    var s = JSON.parse(JSON.stringify(prev));
+    var per = Math.max(1, Math.round(BURST_TOTAL / s.senders));
+    s.runs.forEach(function (r) {
+      r.game.senders.forEach(function (x, i) {
+        for (var j = 0; j < per; j++) { x.sent += 1; r.game.packets.push({ from: i, pos: 0, leg: 'in', marked: false, age: 0 }); }
+      });
+    });
+    s.burstSize = per * s.senders;
+    s.bursts.push(s.tick);
     return s;
   }
   function counts(s) { return s.runs.map(function (r) { return r.game.pauseCount; }); }
@@ -79,9 +95,10 @@
     function btn(t, c) { var b = U.el('button', 'toy-btn' + (c ? ' ' + c : ''), t); b.type = 'button'; return b; }
     var row = U.el('div', 'toy-row');
     var runBtn = btn('Run all three', 'toy-btn-primary');
+    var burstBtn = btn('Suddenly add a lot of packets', 'toy-btn-burst');
     var stepBtn = btn('Step'), resetBtn = btn('Restart');
     var speedBtn = btn('Speed: ' + SPEEDS[speedIdx].label);
-    row.appendChild(runBtn); row.appendChild(stepBtn); row.appendChild(resetBtn); row.appendChild(speedBtn);
+    row.appendChild(runBtn); row.appendChild(burstBtn); row.appendChild(stepBtn); row.appendChild(resetBtn); row.appendChild(speedBtn);
     box.appendChild(row);
     if (!motion) box.appendChild(U.caption('Animation is off: use Play or Step.'));
     container.appendChild(box);
@@ -163,6 +180,16 @@
       });
       ctx.textAlign = 'left';
       ctx.fillText('time →', gx, gy + gh + 16);
+      s.bursts.forEach(function (bt) {
+        var bx2 = gx + gw * bt / T;
+        ctx.strokeStyle = C.signal; ctx.lineWidth = 1.5;
+        if (ctx.setLineDash) ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(bx2, gy); ctx.lineTo(bx2, gy + gh); ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
+        ctx.fillStyle = C.signalDeep; ctx.font = '700 11px ' + SANS; ctx.textAlign = bx2 > gx + gw - 60 ? 'right' : 'left';
+        ctx.fillText('burst', bx2 + (bx2 > gx + gw - 60 ? -3 : 3), gy + 7);
+        ctx.font = '600 12px ' + SANS; ctx.fillStyle = C.muted; ctx.textAlign = 'left';
+      });
       s.runs.forEach(function (r, k) {
         var ser = r.series, st = LINE_STYLE[k], stepN = Math.max(1, Math.ceil(ser.length / 160)), j;
         ctx.strokeStyle = st.col; ctx.lineWidth = 2.5;
@@ -189,8 +216,9 @@
 
     function summary() {
       var c = counts(s);
-      return s.tick === 0 ? 'Press Run all three. The runs start together with the same settings.'
-        : 'After ' + s.tick + ' ticks, PAUSEs so far: ' + s.runs.map(function (r, i) { return r.label + ' ' + c[i]; }).join(', ') + '.';
+      var b = s.bursts.length ? ' A burst of ' + s.burstSize + ' packets arrived (' + s.bursts.length + (s.bursts.length === 1 ? ' time' : ' times') + ').' : '';
+      return s.tick === 0 ? 'Press Run all three. The runs start together with the same settings. You can add a sudden burst of packets at any time.'
+        : 'After ' + s.tick + ' ticks, PAUSEs so far: ' + s.runs.map(function (r, i) { return r.label + ' ' + c[i]; }).join(', ') + '.' + b;
     }
     function refresh() {
       if (dead) return;
@@ -211,6 +239,7 @@
     loop.pause();
 
     runBtn.addEventListener('click', function () { if (loop.isPlaying()) loop.pause(); else { acc = 0; loop.play(); } refresh(); });
+    burstBtn.addEventListener('click', function () { s = burst(s); if (motion && !loop.isPlaying()) { acc = 0; loop.play(); } refresh(); });
     stepBtn.addEventListener('click', function () { loop.pause(); for (var k = 0; k < 10; k++) tick1(); refresh(); });
     resetBtn.addEventListener('click', function () { loop.pause(); acc = 0; s = create({ senders: senders }); refresh(); });
     speedBtn.addEventListener('click', function () { speedIdx = (speedIdx + 1) % SPEEDS.length; speedBtn.textContent = 'Speed: ' + SPEEDS[speedIdx].label; });
@@ -224,7 +253,7 @@
     };
   }
 
-  var WarnCompare = { create: create, step: step, counts: counts, axisMax: axisMax, mount: mount, RUNS: RUNS };
+  var WarnCompare = { create: create, step: step, burst: burst, counts: counts, axisMax: axisMax, mount: mount, RUNS: RUNS };
   root.WarnCompare = WarnCompare;
   if (typeof module !== 'undefined' && module.exports) module.exports = WarnCompare;
 })(typeof window !== 'undefined' ? window : globalThis);
