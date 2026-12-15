@@ -95,7 +95,7 @@
     function btn(t, c) { var b = U.el('button', 'toy-btn' + (c ? ' ' + c : ''), t); b.type = 'button'; return b; }
     var row = U.el('div', 'toy-row');
     var runBtn = btn('Run all three', 'toy-btn-primary');
-    var burstBtn = btn('Suddenly add a lot of packets', 'toy-btn-burst');
+    var burstBtn = btn('Burst', 'toy-btn-burst');
     var stepBtn = btn('Step'), resetBtn = btn('Restart');
     var speedBtn = btn('Speed: ' + SPEEDS[speedIdx].label);
     row.appendChild(runBtn); row.appendChild(burstBtn); row.appendChild(stepBtn); row.appendChild(resetBtn); row.appendChild(speedBtn);
@@ -217,7 +217,7 @@
     function summary() {
       var c = counts(s);
       var b = s.bursts.length ? ' A burst of ' + s.burstSize + ' packets arrived (' + s.bursts.length + (s.bursts.length === 1 ? ' time' : ' times') + ').' : '';
-      return s.tick === 0 ? 'Press Run all three. The runs start together with the same settings. You can add a sudden burst of packets at any time.'
+      return s.tick === 0 ? 'Press Run all three. The runs start together with the same settings. Press Burst at any time to suddenly add a lot of packets.'
         : 'After ' + s.tick + ' ticks, PAUSEs so far: ' + s.runs.map(function (r, i) { return r.label + ' ' + c[i]; }).join(', ') + '.' + b;
     }
     function refresh() {
