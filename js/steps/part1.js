@@ -48,6 +48,7 @@
 
   function wc() { return typeof root.WarnCompare !== 'undefined' ? root.WarnCompare : require('../warn-compare.js'); }
   function gv() { return typeof root.GameView !== 'undefined' ? root.GameView : require('../game-view.js'); }
+  function pc() { return typeof root.PauseChain !== 'undefined' ? root.PauseChain : require('../pause-chain.js'); }
   function toys() { return typeof root.Toys !== 'undefined' ? root.Toys : require('../toys.js'); }
 
   // The student's settings from step 5, read by step 6.
@@ -118,9 +119,9 @@
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
-      text(el, 'Four senders send into Switch 1, and Switch 1 sends all of their packets over one cable to port P1 of Switch 2, which has other ports too. Press Congest and watch the input buffer of Switch 2. When it gets too full, it sends a PAUSE back along the cable to the output buffer of Switch 1. That stops everything on port P1, not the other ports and not the whole switch, so every flow on that port stops, even a flow that did nothing wrong.');
+      text(el, 'Four senders send into Switch 1, each on its own port, and Switch 1 sends all of their packets over one cable to port P1 of Switch 2, which has other ports too. Press Congest: the receiver is slow, so the input buffer of P1 fills, and Switch 2 sends a PAUSE back along the cable to the output buffer of Switch 1. That stops everything on port P1, not the other ports and not the whole switch. Then the input buffers of Switch 1 fill, and each one pauses its own sender when it is full.');
       el.appendChild(U.chip('Port', 'one connection point of a switch: a cable plugs into it. A PAUSE is sent on a port, to the device at the other end of that cable.'));
-      var game = gv().mount(el, { config: { signal: false, senders: 4 }, controls: [], congest: true, buffers: true, motion: api.motion });
+      var game = pc().mount(el, { motion: api.motion, speed: 'slow' });
       el.appendChild(U.quiz({
         id: 's3', question: 'Switch 2\u2019s input buffer fills up. What does its PAUSE apply to?',
         options: [

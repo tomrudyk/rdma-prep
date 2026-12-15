@@ -742,3 +742,9 @@ body[data-view="intro"] .controls { display: none; }
 .warncompare-title { margin: 0 0 .35rem; font-family: var(--serif); font-size: 1.15rem; color: var(--ink); }
 .warncompare-lead { margin: 0 0 .7rem; color: var(--text); line-height: 1.45; }
 .warncompare-canvas { display: block; width: 100%; height: auto; margin-top: .4rem; }
+
+/* ---------- page 3: PAUSE chain (bigger drawing) ---------- */
+.pc-toy { padding: 1.25rem; background: var(--mist); border-radius: var(--radius-m); }
+.pc-stage { display: flex; justify-content: center; }
+.pc-canvas { width: 100%; max-width: 900px; height: auto; margin: 0 auto; background: var(--paper); border-radius: var(--radius-s); border: 1px solid var(--mist-2); }
+@media (max-width: 480px) { .pc-toy { padding: .75rem .5rem; margin-left: -.35rem; margin-right: -.35rem; } }
