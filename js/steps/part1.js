@@ -15,7 +15,7 @@
   function anims() { return typeof root.Animations !== 'undefined' ? root.Animations : require('./animations.js'); }
 
   Reg.register({
-    id: 's1-why', part: 1, minutes: 4, title: 'Why RDMA?', gated: true, quotes: ['q01', 'q02'],
+    id: 's1-why', part: 1, minutes: 4, title: 'Lossless Networks and RDMA', gated: true, quotes: ['q01', 'q02'],
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
@@ -24,11 +24,11 @@
       el.appendChild(U.chip('RoCEv2', 'RDMA over Converged Ethernet, version 2: the RDMA protocol carried over UDP and IP, so it runs on routed Ethernet datacenter networks. It is the version the paper uses.'));
       var paths = anims().pathsDiagram(el);
       var bars = anims().compareBars(el, [
-        { title: 'CPU usage: TCP vs RoCEv2', max: 100,
+        { title: 'Same job 1: a 40 Gbps transfer with 4 MB messages. CPU used', max: 100,
           axis: [{ at: 0, label: '0%' }, { at: 50, label: '50%' }, { at: 100, label: '100% of the CPU' }], items: [
           { label: 'TCP (CPU)', value: 20, text: 'over 20%', tone: 'navy' },
           { label: 'RoCEv2 (RDMA)', value: 3, text: 'under 3%', tone: 'ink' }] },
-        { title: 'Latency for a 2 KB message: TCP vs RoCEv2', max: 50,
+        { title: 'Same job 2: one 2 KB message. Time to deliver it', max: 50,
           axis: [{ at: 0, label: '0' }, { at: 25, label: '25 \u00b5s' }, { at: 50, label: '50 \u00b5s' }], items: [
           { label: 'TCP (CPU)', value: 25.4, text: '25.4 \u00b5s', tone: 'navy' },
           { label: 'RoCEv2 (RDMA)', value: 1.7, text: '1.7 \u00b5s', tone: 'ink' }] },
@@ -46,6 +46,7 @@
     },
   });
 
+  function wc() { return typeof root.WarnCompare !== 'undefined' ? root.WarnCompare : require('../warn-compare.js'); }
   function gv() { return typeof root.GameView !== 'undefined' ? root.GameView : require('../game-view.js'); }
   function toys() { return typeof root.Toys !== 'undefined' ? root.Toys : require('../toys.js'); }
 
@@ -117,7 +118,7 @@
     render: function (el, api) {
       var U = ui();
       var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
-      text(el, 'Four senders send into Switch 1, and Switch 1 sends all of their packets over one cable to port P1 of Switch 2, which has other ports too. Press Congest and watch the input buffer of Switch 2. When it gets too full, Switch 2 sends a PAUSE to port P1, not to its other ports and not to the whole switch and not to one flow, so every flow on that port stops, even a flow that did nothing wrong.');
+      text(el, 'Four senders send into Switch 1, and Switch 1 sends all of their packets over one cable to port P1 of Switch 2, which has other ports too. Press Congest and watch the input buffer of Switch 2. When it gets too full, it sends a PAUSE back along the cable to the output buffer of Switch 1. That stops everything on port P1, not the other ports and not the whole switch, so every flow on that port stops, even a flow that did nothing wrong.');
       el.appendChild(U.chip('Port', 'one connection point of a switch: a cable plugs into it. A PAUSE is sent on a port, to the device at the other end of that cable.'));
       var game = gv().mount(el, { config: { signal: false, senders: 4 }, controls: [], congest: true, buffers: true, motion: api.motion });
       el.appendChild(U.quiz({
@@ -224,10 +225,12 @@
             if (e.settings.signal && !prevSignal) togglesOn += 1;
             prevSignal = !!e.settings.signal;
             saveSettings(e.settings);
+            if (e.settings.senders !== compare.getState().senders) compare.setSenders(e.settings.senders);
             check();
           }
         },
       });
+      var compare = wc().mount(el, { motion: api.motion, senders: start.cfg.senders, speed: 'slow' });
       el.appendChild(U.quiz({
         id: 's5', question: 'What happens if the warning comes too late?',
         options: [
@@ -237,7 +240,7 @@
         ],
         onSolved: function () { quizDone = true; refresh(); },
       }));
-      return function () { game.destroy(); };
+      return function () { game.destroy(); compare.destroy(); };
     },
   });
 

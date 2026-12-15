@@ -77,17 +77,19 @@
       r.appendChild(U.el('p', 'path-note', note));
       return r;
     }
-    box.appendChild(U.el('p', 'cmp-title', 'How one message travels from machine A to machine B'));
-    box.appendChild(row('TCP (runs on the CPU)', 'tcp', [
-      { text: 'App A' }, { text: 'TCP/IP stack on the CPU', cls: 'is-cpu' }, { text: 'NIC' },
-      { text: 'Network', cls: 'is-net' },
-      { text: 'NIC' }, { text: 'TCP/IP stack on the CPU', cls: 'is-cpu' }, { text: 'App B' },
-    ], 'The CPU of both machines handles every packet.'));
-    box.appendChild(row('RoCEv2 (RDMA in the network card)', 'rdma', [
-      { text: 'Memory A' }, { text: 'NIC', cls: 'is-nic' },
-      { text: 'Network', cls: 'is-net' },
-      { text: 'NIC', cls: 'is-nic' }, { text: 'Memory B' },
-    ], 'The network cards run the protocol and copy data from memory to memory. The CPU and the TCP/IP stack stay out of the way.'));
+    box.appendChild(U.el('p', 'cmp-title', 'The same job: send one message from machine A to machine B'));
+    // Same seven stages for both, so the only difference is who does the protocol work.
+    function pipe(who, cls) {
+      return [
+        { text: 'Data in memory A' }, { text: 'Protocol work ' + who, cls: cls }, { text: 'NIC' },
+        { text: 'Network', cls: 'is-net' },
+        { text: 'NIC' }, { text: 'Protocol work ' + who, cls: cls }, { text: 'Data in memory B' },
+      ];
+    }
+    box.appendChild(row('TCP', 'tcp', pipe('on the CPU', 'is-cpu'),
+      'Both CPUs run the TCP/IP stack for every packet: they split the data into packets, add headers, copy it, and answer acknowledgements.'));
+    box.appendChild(row('RoCEv2 (RDMA)', 'rdma', pipe('in the NIC', 'is-nic'),
+      'Both network cards do that same protocol work in hardware and copy straight to memory. The CPUs and the TCP/IP stack are not in the data path.'));
     container.appendChild(box);
     return { destroy: function () { if (box.parentNode) box.parentNode.removeChild(box); } };
   }

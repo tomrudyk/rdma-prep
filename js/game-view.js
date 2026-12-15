@@ -85,7 +85,7 @@
     var laneH = Math.min(laneMax + 8, avail / lanes);
     var y0 = top + (avail - lanes * laneH) / 2;
     // bufs: the senders first meet Switch 1; its one output port feeds Switch 2 (the switch with the buffer)
-    var span = swx - (sbw + 4), s1x = sbw + 4 + span * 0.14, s1w = narrow ? 16 : 44;
+    var span = swx - (sbw + 4), s1x = sbw + 4 + span * 0.1, s1w = narrow ? 26 : 74;
     return { W: W, H: H, narrow: narrow, sbw: sbw, swx: swx, sww: sww, rcw: rcw, rcx: rcx, laneH: laneH, y0: y0,
       boxH: Math.min(30, laneH - 5), lanes: lanes, n: n, victim: victim, bufs: !!bufs, s1x: s1x, s1w: s1w };
   }
@@ -104,6 +104,7 @@
     var congesting = !congestMode;      // without a Congest button the flows run from the start
     var speedIdx = Math.max(0, SPEEDS.map(function (x) { return x.key; }).indexOf(o.speed || 'slow')), speed = SPEEDS[speedIdx].v, dead = false, acc = 0, vSpeed = 1, vPhase = 0, vPaused = false;
     var flash = [], lastVerdict = '', lastPauseCount = 0;
+    var held = 0;   // page 3: how full Switch 1's output buffer looks (0..1): it holds what it may not send while its port is paused
 
     function emit(type, extra) {
       if (!onEvent) return;
@@ -120,7 +121,7 @@
     // so the new setting is judged on its own and not on what the old one left in the queue.
     function restart() {
       state = G.create(state.config);
-      flash = []; lastPauseCount = 0; lastVerdict = ''; vSpeed = 1; vPhase = 0; vPaused = false;
+      flash = []; lastPauseCount = 0; lastVerdict = ''; vSpeed = 1; vPhase = 0; vPaused = false; held = 0;
       if (congestMode) setRates(congesting ? 1 : 0);
       shown.count = -1; shown.msg = ''; shown.desc = '';
     }
@@ -253,7 +254,7 @@
     if (bufs) {
       var portKey = U.el('p', 'legend-line');
       portKey.appendChild(U.el('span', 'legend-swatch legend-port', ''));
-      portKey.appendChild(U.el('span', 'legend-text', 'All four senders send into Switch 1, which sends everything over one cable to port P1 of Switch 2. Switch 2 has other ports too (P2, P3), but no cable from Switch 1 reaches them. When Switch 2\u2019s input buffer fills, its PAUSE goes to P1 only, so all four flows stop together. (Then Switch 1\u2019s own buffer fills and it pauses the senders. Page 4 shows that part.)'));
+      portKey.appendChild(U.el('span', 'legend-text', 'All four senders send into Switch 1, which sends everything over one cable: out of its output buffer, into the input buffer of port P1 on Switch 2. Switch 2 has other ports too (P2, P3), but no cable from Switch 1 reaches them. When Switch 2\u2019s input buffer fills, it sends PAUSE back to Switch 1\u2019s output buffer on that cable, so all four flows stop together. (Then Switch 1\u2019s output buffer fills and Switch 1 has to pause the senders. Page 4 shows that part.)'));
       legend.appendChild(portKey);
     }
     if (has('signal')) {
@@ -328,17 +329,24 @@
         ctx.lineWidth = 2.5; ctx.strokeStyle = s.paused ? C.signal : C.ink; ctx.stroke();
         ctx.fillStyle = C.ink; ctx.font = '700 ' + (narrow ? 11 : 13) + 'px ' + SANS; ctx.textAlign = 'center';
         ctx.fillText(narrow ? 'S1' : 'Switch 1', L.s1x + L.s1w / 2, yTop - 17);
+        // Switch 1's output buffer for the one port that feeds Switch 2: it holds what it may not send while paused
+        var ow = narrow ? 8 : 16, ox = L.s1x + L.s1w - ow - (narrow ? 3 : 6), oy = yTop + 6, oh = yBot - yTop - 12;
+        ctx.fillStyle = C.mist2; rr(ctx, ox, oy, ow, oh, 4); ctx.fill();
+        if (held > 0.02) { ctx.fillStyle = s.paused ? C.signal : C.ink; rr(ctx, ox, oy + oh * (1 - held), ow, oh * held, 4); ctx.fill(); }
+        ctx.strokeStyle = C.line; ctx.lineWidth = 1.5; rr(ctx, ox, oy, ow, oh, 4); ctx.stroke();
+        ctx.fillStyle = C.muted; ctx.font = '600 ' + (narrow ? 9 : 11) + 'px ' + SANS; ctx.textAlign = 'center';
+        ctx.fillText('out', ox + ow / 2, yBot + (narrow ? 12 : 14));
         // the single link out of Switch 1: thick, because all four flows share it
         ctx.strokeStyle = s.paused ? C.signal : C.line; ctx.lineWidth = 5;
         if (ctx.setLineDash) ctx.setLineDash(s.paused ? [4, 6] : []);
         ctx.beginPath(); ctx.moveTo(mx1, cyMid); ctx.lineTo(mx2, cyMid); ctx.stroke();
         if (ctx.setLineDash) ctx.setLineDash([]);
         arrowHead(ctx, mx1 + (mx2 - mx1) * 0.62, cyMid, 1, 7, C.muted);
-        if (s.paused) arrowHead(ctx, mx1 + (mx2 - mx1) * 0.3, cyMid - 11, -1, 8, C.signal);
+        if (s.paused) { ctx.strokeStyle = C.signal; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(mx2, cyMid - 11); ctx.lineTo(mx1 + 6, cyMid - 11); ctx.stroke(); arrowHead(ctx, mx1 + 2, cyMid - 11, -1, 8, C.signal); }
         if (!narrow) {
           ctx.fillStyle = C.muted; ctx.font = '600 11px ' + SANS;
           ctx.fillText('one cable, one port', (mx1 + mx2) / 2, cyMid + 22);
-          if (s.paused) { ctx.fillStyle = C.signalDeep; ctx.font = '700 11px ' + SANS; ctx.fillText('PAUSE', mx1 + (mx2 - mx1) * 0.3, cyMid - 24); }
+          if (s.paused) { ctx.fillStyle = C.signalDeep; ctx.font = '700 11px ' + SANS; ctx.fillText('PAUSE', (mx1 + mx2) / 2, cyMid - 24); }
         }
         arrowHead(ctx, ox1 + (ox2 - ox1) * 0.6, cyMid, 1, 6, C.muted);
         if (!narrow) {
@@ -604,6 +612,7 @@
         for (var c = 0; c < state.cnps.length; c++) if (state.cnps[c].age === 0) flash[state.cnps[c].to] = FLASH;
         // the victim's speed follows the port: stopped while paused
         vPaused = !!state.paused && congesting;
+        held = Math.max(0, Math.min(1, held + (state.paused ? 0.12 : -0.2)));
         vSpeed += ((vPaused ? 0 : 1) - vSpeed) * 0.35;
         if (!vPaused) vPhase = (vPhase + 0.02) % 1;
         if (state.pauseCount > lastPauseCount) { lastPauseCount = state.pauseCount; emit('pause'); }

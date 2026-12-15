@@ -9,3 +9,5 @@
 .losscompare-lossy .losscompare-counter:last-child { color: #b8440a; }
 .losscompare-lossless .losscompare-counter:last-child { color: #b8440a; }
 .losscompare-status { min-height: 2.6em; margin: 4px 0 0; }
+
+.losscompare-seq { margin: .2rem 0 .1rem; font-size: .92rem; font-weight: 600; color: var(--muted); }

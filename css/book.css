@@ -706,6 +706,7 @@ body[data-view="intro"] .controls { display: none; }
 .hol-key-h { background: var(--ink); }
 .hol-key-v { background: var(--ok); }
 .hol-key-p { background: var(--signal); }
+.hol-key-b { background: var(--mist-2); border: 2px solid var(--ink); }
 .hol-toy .game-congest[aria-pressed="true"] { background: var(--signal-deep); border-color: var(--signal-deep); color: #fff; }
 @media (max-width: 480px) { .hol-toy { padding: .75rem .5rem; margin-left: -.35rem; margin-right: -.35rem; } .hol-toy .toy-row, .hol-status, .hol-stats, .hol-toy .game-legend { padding: 0 .35rem; } }
 
@@ -735,3 +736,9 @@ body[data-view="intro"] .controls { display: none; }
 .paper-fig { margin: 1.1rem 0 0; }
 .paper-fig-img { display: block; width: 100%; max-width: 640px; height: auto; margin: 0 auto; background: #fff; border: 1px solid var(--mist-2); border-radius: var(--radius-s); }
 .paper-fig figcaption { margin-top: .6rem; font-size: .9rem; line-height: 1.45; color: var(--muted); max-width: 640px; margin-left: auto; margin-right: auto; }
+
+/* ---------- page 5: compare Early / Middle / Late side by side ---------- */
+.warncompare { margin-top: 1.5rem; }
+.warncompare-title { margin: 0 0 .35rem; font-family: var(--serif); font-size: 1.15rem; color: var(--ink); }
+.warncompare-lead { margin: 0 0 .7rem; color: var(--text); line-height: 1.45; }
+.warncompare-canvas { display: block; width: 100%; height: auto; margin-top: .4rem; }

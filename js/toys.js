@@ -199,30 +199,47 @@
 
   // ---- lossCompare: lossy vs lossless over two hops (Sender -> Switch 1 -> Switch 2 -> Receiver) ----
   var LC_CELLS = 6, LC_PAUSE_AT = 4, LC_RESUME_AT = 2, LC_SLOW = 2;
+  var LC_WINDOW = 16; // go-back-N window: packets the sender may have sent but not yet had accepted
+  var LC_RTO = 24;   // ticks the sender waits before it decides a packet was lost (lossy network)
   var LC_TICK = 0.5; // seconds per tick at normal speed
 
   function lcCreate(mode) {
     return { mode: mode === 'lossless' ? 'lossless' : 'lossy', tick: 0, q1: 0, q2: 0, sent: 0, delivered: 0, dropped: 0,
       pause1: false, pause2: false, pauseCount: 0, senderPauses: 0,
-      ev: { sent: false, fwd: false, deliver: false, drop: '', pause1On: false, pause2On: false, resumed: false },
+      // go-back-N: every packet has a number. a1/a2 are the numbers waiting in each buffer (q1/q2 are their lengths).
+      a1: [], a2: [], next: 0, high: 0, expected: 0, timer: 0, resent: 0, discarded: 0, gobacks: 0,
+      ev: { sent: false, fwd: false, deliver: false, drop: '', pause1On: false, pause2On: false, resumed: false, resend: false, discard: false, goback: false },
       note: 'Packets flow normally.' };
   }
   // One tick. Order: receiver drains (1 per LC_SLOW ticks), Switch 1 forwards 1 packet, the sender sends 1 packet,
   // then each switch decides PAUSE/RESUME from its buffer (lossless only). Pure: returns a new state.
   function lcStep(state) {
     var n = JSON.parse(JSON.stringify(state)), lossless = n.mode === 'lossless';
-    var ev = { sent: false, fwd: false, deliver: false, drop: '', pause1On: false, pause2On: false, resumed: false };
+    var ev = { sent: false, fwd: false, deliver: false, drop: '', pause1On: false, pause2On: false, resumed: false, resend: false, discard: false, goback: false };
     n.tick += 1;
-    if (n.tick % LC_SLOW === 0 && n.q2 > 0) { n.q2 -= 1; n.delivered += 1; ev.deliver = true; }
-    if (n.q1 > 0 && !(lossless && n.pause2)) {
-      if (n.q2 < LC_CELLS) { n.q1 -= 1; n.q2 += 1; ev.fwd = true; }
-      else if (!lossless) { n.q1 -= 1; n.dropped += 1; ev.drop = 's2'; ev.fwd = true; }
+    // The receiver takes the packet at the head of Switch 2's buffer. It only accepts the packet it is waiting for.
+    if (n.tick % LC_SLOW === 0 && n.a2.length > 0) {
+      var got = n.a2.shift();
+      if (got === n.expected) { n.expected += 1; n.delivered += 1; ev.deliver = true; }
+      else { n.discarded += 1; ev.discard = true; }
     }
-    if (!(lossless && n.pause1)) {
-      n.sent += 1; ev.sent = true;
-      if (n.q1 < LC_CELLS) n.q1 += 1;
-      else { n.dropped += 1; ev.drop = ev.drop || 's1'; }
+    if (n.a1.length > 0 && !(lossless && n.pause2)) {
+      if (n.a2.length < LC_CELLS) { n.a2.push(n.a1.shift()); ev.fwd = true; }
+      else if (!lossless) { n.a1.shift(); n.dropped += 1; ev.drop = 's2'; ev.fwd = true; if (!n.timer) n.timer = LC_RTO; }
     }
+    // The sender: if a loss was noticed (timeout), go back to the first packet the receiver is missing.
+    if (n.timer > 0) {
+      n.timer -= 1;
+      if (n.timer === 0) { n.next = n.expected; n.gobacks += 1; ev.goback = true; }
+    }
+    if (!(lossless && n.pause1) && (lossless || n.next - n.expected < LC_WINDOW)) {
+      var seq = n.next;
+      n.next += 1; n.sent += 1; ev.sent = true;
+      if (seq < n.high) { n.resent += 1; ev.resend = true; } else n.high = seq + 1;
+      if (n.a1.length < LC_CELLS) n.a1.push(seq);
+      else { n.dropped += 1; ev.drop = ev.drop || 's1'; if (!n.timer) n.timer = LC_RTO; }
+    }
+    n.q1 = n.a1.length; n.q2 = n.a2.length;
     if (lossless) {
       if (!n.pause2 && n.q2 >= LC_PAUSE_AT) { n.pause2 = true; n.pauseCount += 1; ev.pause2On = true; }
       else if (n.pause2 && n.q2 <= LC_RESUME_AT) { n.pause2 = false; ev.resumed = true; }
@@ -231,12 +248,16 @@
     }
     n.ev = ev;
     if (!lossless) {
-      n.note = ev.drop ? 'Buffer full: the packet is thrown away. The sender must send it again later.'
+      n.note = ev.goback ? 'Timeout. The sender goes back to packet ' + n.expected + ', the first one the receiver is missing, and sends everything again from there (go-back-N).'
+        : ev.drop ? 'Buffer full: the packet is thrown away. The sender does not know yet, so it keeps sending.'
+        : ev.discard ? 'The receiver was waiting for packet ' + n.expected + ', so it throws away this later packet.'
+        : (n.timer > 0 && !ev.sent) ? 'The sender has too many packets not yet accepted, so it waits. Packet ' + n.expected + ' is missing.'
+        : ev.resend ? 'The sender is sending packet ' + (n.next - 1) + ' again.'
         : (n.q2 >= LC_PAUSE_AT ? 'Switch 2 is filling up. The next packets may be thrown away.' : 'Packets flow normally.');
     } else if (n.pause1 && n.pause2) {
-      n.note = 'The pressure travels back: Switch 2 told Switch 1 to PAUSE, and Switch 1 tells the sender to PAUSE. Nothing is lost.';
-    } else if (n.pause2) n.note = 'Switch 2 is nearly full: it tells Switch 1 to PAUSE. Nothing is lost.';
-    else if (n.pause1) n.note = 'Switch 1 is nearly full: it tells the sender to PAUSE. Nothing is lost.';
+      n.note = 'The pressure travels back: Switch 2\u2019s input buffer paused the output of Switch 1, so Switch 1 fills up and pauses the output of the sender. Nothing is lost.';
+    } else if (n.pause2) n.note = 'Switch 2\u2019s input buffer is nearly full: it tells the output of Switch 1 to PAUSE. Nothing is lost.';
+    else if (n.pause1) n.note = 'Switch 1\u2019s input buffer is nearly full: it tells the output of the sender to PAUSE. Nothing is lost.';
     else if (ev.resumed) n.note = 'There is room again: RESUME. Sending continues. Nothing is lost.';
     else n.note = 'Packets flow normally.';
     return n;
@@ -248,7 +269,7 @@
     var box = U.el('div', 'toy losscompare');
     var W = 640, H = 200;
     var specs = [
-      { mode: 'lossy', title: 'Lossy network (like normal TCP/IP)', last: 'Dropped' },
+      { mode: 'lossy', title: 'Lossy network (packets can be dropped)', last: 'Dropped' },
       { mode: 'lossless', title: 'Lossless network (RDMA with PFC)', last: 'PAUSE messages' },
     ];
     var panels = [];
@@ -260,8 +281,8 @@
       p.el.appendChild(U.el('h3', 'losscompare-title', sp.title));
       var cv = U.canvas(W, H, sp.title + '. Sender, Switch 1, Switch 2 and Receiver in a row, each switch with a six-cell input buffer. ' +
         'The link from Switch 2 to the Receiver is slower, so a queue builds. ' +
-        (sp.mode === 'lossy' ? 'When a buffer is full, arriving packets are dropped and marked with an X.'
-          : 'When a buffer is nearly full it sends PAUSE back to the node before it, so nothing is dropped.'));
+        (sp.mode === 'lossy' ? 'When a buffer is full, arriving packets are dropped and marked with an X. The sender notices after a timeout and sends again from the first missing packet (go-back-N); resent packets are orange.'
+          : 'When an input buffer is nearly full it sends PAUSE back to the output of the node before it, so nothing is dropped.'));
       cv.canvas.className += ' losscompare-canvas';
       p.cv = cv;
       p.el.appendChild(cv.canvas);
@@ -274,7 +295,12 @@
         return b;
       }
       p.nSent = mk('Sent'); p.nDel = mk('Delivered'); p.nLast = mk(sp.last);
+      if (sp.mode === 'lossy') p.nRe = mk('Sent again');
       p.el.appendChild(cnt);
+      if (sp.mode === 'lossy') {
+        p.seqLine = U.el('p', 'losscompare-seq', '');
+        p.el.appendChild(p.seqLine);
+      }
       p.status = U.el('p', 'toy-status losscompare-status', '');
       p.status.setAttribute('role', 'status');
       p.status.setAttribute('aria-live', 'polite');
@@ -330,6 +356,8 @@
       arrow(ctx, xFrom, xTo, y, C.signal, 3);
       ctx.fillStyle = C.signalDeep; ctx.font = '700 13px ' + SANS; ctx.textAlign = 'center';
       ctx.fillText('PAUSE', (xFrom + xTo) / 2, y - 13);
+      ctx.fillStyle = C.signalDeep; ctx.font = '600 11px ' + SANS;
+      ctx.fillText('to its output', (xFrom + xTo) / 2, y + 12);   // the input buffer of the later node pauses the OUTPUT of the earlier node
     }
     function dot(ctx, x, y, col) { ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); }
 
@@ -352,9 +380,10 @@
       buffer(ctx, 's1', s.q1, lossless && s.pause1);
       buffer(ctx, 's2', s.q2, lossless && s.pause2);
       // packets moving along the links during the tick just done
-      if (ev.sent) dot(ctx, l1[0] + (l1[1] - l1[0]) * f, LY, C.ink);
+      if (ev.sent) dot(ctx, l1[0] + (l1[1] - l1[0]) * f, LY, ev.resend ? C.signal : C.ink);
       if (ev.fwd) dot(ctx, l2[0] + (l2[1] - l2[0]) * f, LY, C.ink);
       if (ev.deliver) dot(ctx, l3[0] + (l3[1] - l3[0]) * f, LY, C.ink);
+      if (ev.discard) cross(ctx, NX.rcv[0] + NX.rcv[1] / 2, NY - 14, 1 - f * 0.8);
       if (ev.drop) {
         var dx = ev.drop === 's1' ? NX.s1[0] + NX.s1[1] / 2 : NX.s2[0] + NX.s2[1] / 2;
         cross(ctx, dx, NY - 14, 1 - f * 0.8);
@@ -372,6 +401,8 @@
         var s = p.s;
         p.nSent.textContent = s.sent; p.nDel.textContent = s.delivered;
         p.nLast.textContent = p.spec.mode === 'lossy' ? s.dropped : s.pauseCount;
+        if (p.nRe) p.nRe.textContent = s.resent;
+        if (p.seqLine) { var sl = 'Receiver waits for packet ' + s.expected + ' \u00b7 sender is at packet ' + s.next + (s.timer > 0 ? ' \u00b7 loss timer running' : ''); if (p.seqLine.textContent !== sl) p.seqLine.textContent = sl; }
         if (p.status.textContent !== s.note) p.status.textContent = s.note;
         drawPanel(p);
       });
