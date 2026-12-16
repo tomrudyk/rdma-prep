@@ -164,7 +164,7 @@
     var motion = !!(opts && opts.motion);
     var box = U.el('div', 'toy ecn-toy wide-toy');
     var W = 900, H = 300;
-    var cvs = U.canvas(W, H, 'A sender, a switch with an input buffer and an output buffer with a mark level, and a receiver, all on one path. The switch marks packets when its output buffer passes the mark level, the receiver sends a small CNP back along the same cable and through the same switch, and the sender slows down and then speeds up again.');
+    var cvs = U.canvas(W, H, 'A sender, a switch with an input buffer with a PAUSE level and an output buffer with a mark level, and a receiver, all on one path. The switch marks packets when its output buffer passes the mark level, the receiver sends a small CNP back along the same cable and through the same switch, and the sender slows down and then speeds up again.');
     box.appendChild(cvs.canvas);
     var row = U.el('div', 'toy-row');
     var playBtn = U.el('button', 'toy-btn toy-btn-primary', motion ? 'Pause' : 'Play');
@@ -230,24 +230,25 @@
         }
         ctx.textAlign = 'center';
       }
-      var slots = 0;
-      for (i = 0; i < 5; i++) if ((i / 5) < s.rate) slots += 1;
-      bufRow(INX, INCELLS, 'in · from sender', Math.min(2, Math.round(slots / 2.5)), -1);
+      // the input buffer fills as the switch backs up (illustrative: the model has one queue); PAUSE is sent from here
+      var inFilled = Math.min(INCELLS, Math.round(s.queue * INCELLS / QMAX));
+      bufRow(INX, INCELLS, 'in · from sender', inFilled, Math.round(PAUSE_AT * INCELLS / QMAX));
       var filled = Math.round(s.queue);
       bufRow(OUTX, OUTCELLS, 'out · to receiver', filled, MARK_AT);
       // inside the switch: input buffer -> output buffer
       ctx.strokeStyle = C.line; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(INX + INCELLS * (CELL + GAPC) + 10, YM); ctx.lineTo(OUTX, YM); ctx.stroke();
-      // the mark and PAUSE lines on the output buffer
-      function level(n, label) {
-        var lx = cellXY(OUTX, OUTCELLS, n - 1) - (CELL + GAPC) / 2;
+      // the mark line on the output buffer, the PAUSE line on the input buffer
+      function level(x, nCells, n, label) {
+        var lx = cellXY(x, nCells, n - 1) - (CELL + GAPC) / 2;
         ctx.strokeStyle = C.signalDeep; ctx.lineWidth = 2;
         if (ctx.setLineDash) ctx.setLineDash([5, 4]);
         ctx.beginPath(); ctx.moveTo(lx, YM - RH / 2 - 14); ctx.lineTo(lx, YM + RH / 2 + 4); ctx.stroke();
         if (ctx.setLineDash) ctx.setLineDash([]);
         ctx.fillStyle = C.signalDeep; ctx.font = '700 ' + fs(12) + SANS; ctx.fillText(label, lx, YM - RH / 2 - 24);
       }
-      level(MARK_AT, 'mark level'); level(PAUSE_AT, 'PAUSE level');
+      level(OUTX, OUTCELLS, MARK_AT, 'mark level');
+      level(INX, INCELLS, Math.round(PAUSE_AT * INCELLS / QMAX), 'PAUSE level');
       ctx.fillStyle = C.muted; ctx.font = '600 ' + fs(12) + SANS;
       ctx.fillText('Packets that join above the mark level are marked (orange).', wx + ww / 2, wy + wh - 18);
 
