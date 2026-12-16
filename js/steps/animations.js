@@ -77,19 +77,28 @@
       r.appendChild(U.el('p', 'path-note', note));
       return r;
     }
-    box.appendChild(U.el('p', 'cmp-title', 'The same job: send one message from machine A to machine B'));
-    // Same seven stages for both, so the only difference is who does the protocol work.
-    function pipe(who, cls) {
+    box.appendChild(U.el('p', 'cmp-title', 'The same job: send one message from machine A to machine B, step by step'));
+    // The same ten stages for both, so the rows can be compared box by box. RDMA skips three of them on each machine:
+    // the system call, the copy through kernel memory, and the protocol work on the CPU (the NIC does the protocol).
+    function pipe(rdma) {
+      var skip = function (t) { return { text: t, cls: 'is-skipped' }; };
+      var cpu = function (t) { return { text: t + ' (CPU)', cls: 'is-cpu' }; };
+      var proto = rdma ? { text: 'Protocol work (in the NIC)', cls: 'is-nic' } : cpu('Protocol work');
       return [
-        { text: 'Data in memory A' }, { text: 'Protocol work ' + who, cls: cls }, { text: 'NIC' },
+        { text: 'Data in memory A' },
+        rdma ? skip('System call') : cpu('System call into the OS'),
+        rdma ? skip('Copy to kernel memory') : cpu('Copy to kernel memory'),
+        proto, { text: 'NIC' },
         { text: 'Network', cls: 'is-net' },
-        { text: 'NIC' }, { text: 'Protocol work ' + who, cls: cls }, { text: 'Data in memory B' },
+        { text: 'NIC' }, proto,
+        rdma ? skip('Copy to app memory') : cpu('Copy to app memory'),
+        { text: 'Data in memory B' },
       ];
     }
-    box.appendChild(row('TCP', 'tcp', pipe('on the CPU', 'is-cpu'),
-      'Both CPUs run the TCP/IP stack for every packet: they split the data into packets, add headers, copy it, and answer acknowledgements.'));
-    box.appendChild(row('RoCEv2 (RDMA)', 'rdma', pipe('in the NIC', 'is-nic'),
-      'Both network cards do that same protocol work in hardware and copy straight to memory. The CPUs and the TCP/IP stack are not in the data path.'));
+    box.appendChild(row('TCP', 'tcp', pipe(false),
+      'Both CPUs do every step: the system call that hands the data to the operating system, the copy into kernel memory, and the TCP/IP protocol work for every packet.'));
+    box.appendChild(row('RoCEv2 (RDMA)', 'rdma', pipe(true),
+      'The dashed grey steps are skipped. The application gives the network card the address of its memory, and the card does the protocol work and reads and writes that memory directly. No system call, no kernel copy, no CPU in the data path.'));
     container.appendChild(box);
     return { destroy: function () { if (box.parentNode) box.parentNode.removeChild(box); } };
   }
@@ -133,10 +142,10 @@
   function message(s) {
     if (s.note === 'slow') return '3. The sender gets the CNP and slows down.';
     if (s.note === 'cnp') return '2. The receiver sends a small CNP message back to the sender.';
-    if (s.note === 'mark') return '1. The queue passed the mark level, so the switch marks packets.';
+    if (s.note === 'mark') return '1. The output buffer passed the mark level, so the switch marks packets.';
     if (s.note === 'recover') return 'No more CNPs. The sender speeds up again, a little at a time.';
-    if (s.tick === 0) return 'Press Play or Step. The sender starts fast and the queue starts to grow.';
-    return 'The sender is at full speed and the queue is growing.';
+    if (s.tick === 0) return 'Press Play or Step. The sender starts fast and the output buffer starts to fill.';
+    return 'The sender is at full speed and the output buffer is filling.';
   }
 
   function rr(ctx, x, y, w, h, r) {
@@ -153,9 +162,9 @@
   function ecnFlow(container, opts) {
     var U = ui();
     var motion = !!(opts && opts.motion);
-    var box = U.el('div', 'toy ecn-toy');
-    var W = 640, H = 262;
-    var cvs = U.canvas(W, H, 'Three actors: a sender, a switch with a queue and a mark level, and a receiver. The switch marks packets when its queue passes the mark level, the receiver sends a small CNP back, and the sender slows down and then speeds up again.');
+    var box = U.el('div', 'toy ecn-toy wide-toy');
+    var W = 900, H = 300;
+    var cvs = U.canvas(W, H, 'A sender, a switch with an input buffer and an output buffer with a mark level, and a receiver, all on one path. The switch marks packets when its output buffer passes the mark level, the receiver sends a small CNP back along the same cable and through the same switch, and the sender slows down and then speeds up again.');
     box.appendChild(cvs.canvas);
     var row = U.el('div', 'toy-row');
     var playBtn = U.el('button', 'toy-btn toy-btn-primary', motion ? 'Pause' : 'Play');
@@ -170,74 +179,117 @@
     container.appendChild(box);
 
     var s = ecnCreate(), acc = 0, dead = false, lastMsg = '', lastMsgAt = 0, force = true;
-    var sx = 8, sw = 124, sy = 96, sh = 54, wx = 258, ww = 150, wy = 26, wh = 190, rx = 508, rw = 124;
+    // one straight path: sender, cable, switch (input buffer, output buffer), cable, receiver. The CNP runs back on a lane of the SAME cables and under the buffers of the SAME switch.
+    var YM = 128, CNPY = YM + 40, CELL = 11, GAPC = 1;
+    var sx = 8, sw = 128, sy = 70, sh = 112, wx = 262, ww = 408, wy = 30, wh = 200, rx = 796, rw = 96;
+    var INX = wx + 10, INCELLS = 10, OUTCELLS = QMAX, OUTX = wx + ww - 10 - (OUTCELLS * (CELL + GAPC) + 10), RH = 38;
+    function cellXY(x, nCells, i) { return x + 10 + (nCells - 1 - i) * (CELL + GAPC) + CELL / 2; }   // spot 0 = the head, at the right-hand end
 
     function draw() {
       var ctx = cvs.ctx;
       if (!ctx || dead) return;
-      var i, y = sy + sh / 2, f = motion ? Math.min(1, acc / TICK) : 0;
+      var i, f = motion ? Math.min(1, acc / TICK) : 0;
       var cw = cvs.canvas.getBoundingClientRect ? cvs.canvas.getBoundingClientRect().width : W;
       var k = cw > 0 ? Math.max(1, Math.min(1.8, W / cw)) : 1; // keep text readable when the canvas is shrunk
+      var fs = function (n) { return Math.round(n * k) + 'px '; };
       ctx.clearRect(0, 0, W, H);
       ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+
+      // the two cables: one band each, holding a data lane (to the right) and a CNP lane (to the left): the same link, both directions
+      function cable(x1, x2) {
+        rr(ctx, x1, YM - 20, x2 - x1, CNPY - YM + 34, 8);
+        ctx.fillStyle = C.mist; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = C.line; ctx.stroke();
+        ctx.strokeStyle = C.line; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(x1, YM); ctx.lineTo(x2, YM); ctx.moveTo(x1, CNPY); ctx.lineTo(x2, CNPY); ctx.stroke();
+      }
+      cable(sx + sw, wx); cable(wx + ww, rx);
+
       // sender, coloured by how fast it goes
       rr(ctx, sx, sy, sw, sh, 10);
       ctx.fillStyle = C.mist; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = C.ink; ctx.stroke();
-      ctx.fillStyle = C.ink; ctx.font = '700 ' + Math.round(14 * k) + 'px ' + SANS; ctx.fillText('Sender', sx + sw / 2, sy + 18);
-      ctx.fillStyle = C.mist2; ctx.fillRect(sx + 12, sy + 34, sw - 24, 10);
-      ctx.fillStyle = s.rate < 0.9 ? C.signal : C.ink; ctx.fillRect(sx + 12, sy + 34, (sw - 24) * s.rate, 10);
-      ctx.fillStyle = C.muted; ctx.font = '600 ' + Math.round(12 * k) + 'px ' + SANS; ctx.fillText('speed', sx + sw / 2, sy + sh + 12);
-      // wires
-      ctx.strokeStyle = C.line; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(sx + sw, y); ctx.lineTo(wx, y); ctx.moveTo(wx + ww, y); ctx.lineTo(rx, y); ctx.stroke();
-      // data packets (one every tick, density follows speed)
+      ctx.fillStyle = C.ink; ctx.font = '700 ' + fs(15) + SANS; ctx.fillText('Sender', sx + sw / 2, sy + 20);
+      ctx.fillStyle = C.mist2; ctx.fillRect(sx + 14, sy + 42, sw - 28, 12);
+      ctx.fillStyle = s.rate < 0.9 ? C.signal : C.ink; ctx.fillRect(sx + 14, sy + 42, (sw - 28) * s.rate, 12);
+      ctx.fillStyle = C.muted; ctx.font = '600 ' + fs(12) + SANS; ctx.fillText('speed ' + Math.round(s.rate * 100) + '%', sx + sw / 2, sy + 70);
+      ctx.fillStyle = C.signalDeep; ctx.fillText('(slows when a CNP arrives)', sx + sw / 2, sy + 92);
+
+      // switch: input buffer, then output buffer
+      rr(ctx, wx, wy, ww, wh, 14);
+      ctx.fillStyle = C.paper; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = C.ink; ctx.stroke();
+      ctx.fillStyle = C.ink; ctx.font = '700 ' + fs(18) + SANS; ctx.fillText('Switch', wx + ww / 2, wy + 20);
+      function bufRow(x, nCells, label, filled, orangeFrom) {
+        var w = nCells * (CELL + GAPC) + 10;
+        rr(ctx, x, YM - RH / 2, w, RH, 7);
+        ctx.fillStyle = C.paper; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = C.line; ctx.stroke();
+        ctx.textAlign = 'left'; ctx.font = '700 ' + fs(12) + SANS; ctx.fillStyle = C.muted;
+        ctx.fillText(label, x + 6, YM - 10);
+        for (var c = 0; c < nCells; c++) {
+          var cx = cellXY(x, nCells, c);
+          rr(ctx, cx - CELL / 2, YM - 1, CELL, CELL + 2, 2);
+          ctx.fillStyle = c < filled ? (orangeFrom >= 0 && c >= orangeFrom ? C.signal : C.ink) : C.mist2; ctx.fill();
+        }
+        ctx.textAlign = 'center';
+      }
+      var slots = 0;
+      for (i = 0; i < 5; i++) if ((i / 5) < s.rate) slots += 1;
+      bufRow(INX, INCELLS, 'in · from sender', Math.min(2, Math.round(slots / 2.5)), -1);
+      var filled = Math.round(s.queue);
+      bufRow(OUTX, OUTCELLS, 'out · to receiver', filled, MARK_AT);
+      // inside the switch: input buffer -> output buffer
+      ctx.strokeStyle = C.line; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(INX + INCELLS * (CELL + GAPC) + 10, YM); ctx.lineTo(OUTX, YM); ctx.stroke();
+      // the mark and PAUSE lines on the output buffer
+      function level(n, label) {
+        var lx = cellXY(OUTX, OUTCELLS, n - 1) - (CELL + GAPC) / 2;
+        ctx.strokeStyle = C.signalDeep; ctx.lineWidth = 2;
+        if (ctx.setLineDash) ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(lx, YM - RH / 2 - 14); ctx.lineTo(lx, YM + RH / 2 + 4); ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
+        ctx.fillStyle = C.signalDeep; ctx.font = '700 ' + fs(12) + SANS; ctx.fillText(label, lx, YM - RH / 2 - 24);
+      }
+      level(MARK_AT, 'mark level'); level(PAUSE_AT, 'PAUSE level');
+      ctx.fillStyle = C.muted; ctx.font = '600 ' + fs(12) + SANS;
+      ctx.fillText('Packets that join above the mark level are marked (orange).', wx + ww / 2, wy + wh - 18);
+
+      // receiver
+      rr(ctx, rx, sy, rw, sh, 10);
+      ctx.fillStyle = C.mist; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = C.ink; ctx.stroke();
+      ctx.fillStyle = C.ink; ctx.font = '700 ' + fs(15) + SANS; ctx.fillText('Receiver', rx + rw / 2, sy + 20);
+      ctx.fillStyle = C.muted; ctx.font = '600 ' + fs(12) + SANS; ctx.fillText('sends the CNP', rx + rw / 2, sy + sh - 18);
+
+      // data packets: one every tick, density follows speed (sender -> switch), then on to the receiver
       var q;
       for (q = 0; q < 5; q++) {
         var t = ((q + (s.tick % 5) / 5 + f / 5) % 5) / 5;
         if ((q / 5) < s.rate) {
-          ctx.beginPath(); ctx.arc(sx + sw + (wx - sx - sw) * t, y, 5, 0, Math.PI * 2);
+          ctx.beginPath(); ctx.arc(sx + sw + (wx - sx - sw) * t, YM, 5, 0, Math.PI * 2);
+          ctx.fillStyle = C.ink; ctx.fill();
+          ctx.beginPath(); ctx.arc(wx + ww + (rx - wx - ww) * t, YM, 5, 0, Math.PI * 2);
           ctx.fillStyle = C.ink; ctx.fill();
         }
       }
-      // switch and queue
-      rr(ctx, wx, wy, ww, wh, 12);
-      ctx.fillStyle = C.paper; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = C.ink; ctx.stroke();
-      ctx.fillStyle = C.ink; ctx.font = '700 ' + Math.round(15 * k) + 'px ' + SANS; ctx.fillText('Switch', wx + ww / 2, wy + 18);
-      var bx = wx + 14, bw = 44, by = wy + 36, bh = wh - 50;
-      ctx.fillStyle = C.mist2; ctx.fillRect(bx, by, bw, bh);
-      var qh = bh * s.queue / QMAX;
-      ctx.fillStyle = s.queue >= MARK_AT ? C.signal : C.ink; ctx.fillRect(bx, by + bh - qh, bw, qh);
-      var my = by + bh - bh * MARK_AT / QMAX, py = by + bh - bh * PAUSE_AT / QMAX;
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = C.signalDeep;
-      ctx.setLineDash && ctx.setLineDash([5, 4]);
-      ctx.beginPath(); ctx.moveTo(bx - 8, my); ctx.lineTo(bx + bw + 4, my); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(bx - 8, py); ctx.lineTo(bx + bw + 4, py); ctx.stroke();
-      ctx.setLineDash && ctx.setLineDash([]);
-      ctx.textAlign = 'left'; ctx.font = '700 ' + Math.round(11 * k) + 'px ' + SANS; ctx.fillStyle = C.signalDeep;
-      ctx.fillText('mark', bx + bw + 8, my); ctx.fillText('PAUSE', bx + bw + 8, py);
-      ctx.textAlign = 'center';
-      // receiver
-      rr(ctx, rx, sy, rw, sh, 10);
-      ctx.fillStyle = C.mist; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = C.ink; ctx.stroke();
-      ctx.fillStyle = C.ink; ctx.font = '700 ' + Math.round(14 * k) + 'px ' + SANS; ctx.fillText('Receiver', rx + rw / 2, sy + sh / 2);
-      // marked packets moving to the receiver (orange dots)
+      // marked packets moving to the receiver (orange dots, on top)
       for (i = 0; i < s.marks.length; i++) {
         var tm = Math.min(1, (s.marks[i].age + f) / HOP);
-        ctx.beginPath(); ctx.arc(wx + ww + (rx - wx - ww) * tm, y, 6, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.arc(wx + ww + (rx - wx - ww) * tm, YM, 6.5, 0, Math.PI * 2);
         ctx.fillStyle = C.signal; ctx.fill();
+        ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke();
       }
-      // CNPs travelling back along a lower wire (small orange envelopes)
-      var cy = wy + wh + 22;
-      ctx.strokeStyle = C.line; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(rx + rw / 2, sy + sh); ctx.lineTo(rx + rw / 2, cy); ctx.lineTo(sx + sw / 2, cy); ctx.lineTo(sx + sw / 2, sy + sh); ctx.stroke();
-      var span = (rx + rw / 2 - (sx + sw / 2));
+
+      // the CNP lane: from the receiver, along the SAME cable, through the SAME switch (under its buffers), along the sender's cable to the sender
+      ctx.strokeStyle = C.signal; ctx.lineWidth = 2;
+      if (ctx.setLineDash) ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.moveTo(rx, CNPY); ctx.lineTo(sx + sw, CNPY); ctx.stroke();
+      if (ctx.setLineDash) ctx.setLineDash([]);
+      var cx0 = rx, cx1 = sx + sw, span = cx0 - cx1;
+      ctx.fillStyle = C.signalDeep; ctx.font = '700 ' + fs(12) + SANS; ctx.textAlign = 'center';
+      ctx.fillText('CNP travels back on the same cable and through the same switch', wx + ww / 2, CNPY + 16);
       for (i = 0; i < s.cnps.length; i++) {
         var tc = Math.min(1, (s.cnps[i].age + f) / HOP);
-        var px = rx + rw / 2 - span * tc;
-        rr(ctx, px - 16, cy - 9, 32, 18, 4);
+        var px = cx0 - span * tc;
+        rr(ctx, px - 19, CNPY - 11, 38, 22, 5);
         ctx.fillStyle = C.signal; ctx.fill();
-        ctx.fillStyle = '#fff'; ctx.font = '700 ' + Math.round(11 * k) + 'px ' + SANS; ctx.fillText('CNP', px, cy);
+        ctx.fillStyle = '#fff'; ctx.font = '700 ' + fs(12) + SANS; ctx.fillText('CNP', px, CNPY);
       }
       ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
     }

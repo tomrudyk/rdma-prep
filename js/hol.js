@@ -3,42 +3,46 @@
 
   // Hol: the page 4 toy. Head-of-line blocking across hops, as in the DCQCN paper's victim-flow example (Fig. 4).
   //
-  //   H1..H4 (to receiver R) and one innocent flow VS (to receiver VR) all enter switch T1.
+  //   H1..H4 (to receiver R) and one innocent flow VS (to receiver VR) all enter switch T1, each on its own port,
+  //   so T1 has FIVE input buffers (one per sender) and ONE output buffer toward L1 (the shared link).
   //   T1 -> L1 is one shared link. From L1 the H packets go on to T4 -> R (R is slow: the jam),
   //   the VS packets go on to T2 -> VR (a free path).
   //
   // Every link has an OUTPUT buffer at the device that sends on it and an INPUT buffer at the device that
   // receives from it, 10 spots each. Inside a switch the packet at the head of an input buffer moves to the
   // output buffer of its port, first in first out: if that output buffer is full, the head packet waits and
-  // everything behind it waits too (head-of-line blocking).
+  // everything behind it waits too (head-of-line blocking). T1's five input buffers take turns.
   // When an INPUT buffer reaches PAUSE_AT it sends a PAUSE to the OUTPUT buffer of the device feeding it
   // (that one link, i.e. that port, and everything on it), and it lets it RESUME at RESUME_AT.
   // The pause therefore walks back one hop at a time: T4's input buffer pauses L1's output buffer to T4,
-  // L1's input buffer fills and pauses T1's output buffer, T1's input buffer fills and pauses the senders.
-  // The innocent flow gets stuck in line behind the navy packets.
+  // L1's input buffer fills and pauses T1's one output buffer (everything on the shared link, green too),
+  // T1's input buffers then fill and each one that is full pauses ITS OWN sender only.
+  // The innocent flow gets stuck in line behind the navy packets, and in the end its own sender is paused too.
   //
   // Hol.create() / Hol.step(state) are pure and DOM-free (tests use them). Hol.mount draws them.
   // One tick = every packet moves at most one hop (one buffer to the next).
   //
-  // pause flags (each is set by the INPUT buffer named, and stops the OUTPUT buffer named):
-  //   s : T1 input  -> the senders        t1 : L1 input -> T1 output (shared link)
-  //   l1: T4 input  -> L1 output to T4    l1v: T2 input -> L1 output to T2
+  // pause flags (each is set by the INPUT buffer named, and stops the OUTPUT buffer or sender named):
+  //   s[0..4]: T1 input of H1..H4, VS -> that sender      t1 : L1 input -> T1 output (shared link)
+  //   l1: T4 input -> L1 output to T4                      l1v: T2 input -> L1 output to T2
 
   var CELLS = 10, PAUSE_AT = 8, RESUME_AT = 4;
-  var H_EVERY = 2;        // each of the 4 senders sends 1 packet every 2 ticks (2 packets per tick in total)
+  var H_EVERY = [1, 2, 2, 3];   // sender Hk sends 1 packet every H_EVERY[k] ticks: they fill their buffers at different speeds
   var V_EVERY = 2;        // the innocent flow sends 1 packet every 2 ticks
   var R_EVERY = 3;        // the receiver R takes 1 packet every 3 ticks: that is the jam
   var LINK_RATE = 2;      // a link moves up to 2 packets per tick, so alone it is not a bottleneck
   var SW_RATE = 3;        // inside a switch, up to 3 packets per tick go from an input to an output buffer
   var V_WINDOW = 12;      // ticks used for the innocent flow's speed
   var PIPE = 7;           // a green packet needs 7 ticks to cross the network; speed is measured after that
-  var KEYS = ['t1i', 't1o', 'l1i', 'l1o4', 'l1o2', 't4i', 't4o', 't2i', 't2o'];
+  var T1IN = ['t1i0', 't1i1', 't1i2', 't1i3', 't1iv'];            // T1's input buffers: H1, H2, H3, H4, VS
+  var SENDER_LABEL = ['H1', 'H2', 'H3', 'H4', 'VS'];
+  var KEYS = T1IN.concat(['t1o', 'l1i', 'l1o4', 'l1o2', 't4i', 't4o', 't2i', 't2o']);
 
   function create() {
     var q = {};
     KEYS.forEach(function (k) { q[k] = []; });
-    return { tick: 0, run: false, q: q,
-      pause: { s: false, t1: false, l1: false, l1v: false }, pauseCount: 0, order: [],
+    return { tick: 0, run: false, q: q, rr: 0,
+      pause: { s: [false, false, false, false, false], t1: false, l1: false, l1v: false }, pauseCount: 0, order: [],
       delivered: { H: 0, V: 0 }, vHist: [], moves: [], note: 'idle' };
   }
 
@@ -55,12 +59,12 @@
   }
 
   function step(prev) {
-    var s = copy(prev), q = s.q, mv = [];
+    var s = copy(prev), q = s.q, mv = [], i;
     s.tick += 1;
 
     // Move up to `max` packets from buffer `from` to buffer `to` (first in first out, only if `to` has room).
     function move(from, to, max, route) {
-      for (var i = 0; i < max; i++) {
+      for (var k = 0; k < max; k++) {
         if (!q[from].length) break;
         var f = q[from][0], dest = route ? route(f) : to;
         if (q[dest].length >= CELLS) break;       // the head packet waits: so does everything behind it
@@ -90,30 +94,41 @@
     // 5. the shared link T1 -> L1, unless T1's output is paused by L1's input buffer
     if (!s.pause.t1) move('t1o', 'l1i', SW_RATE);
 
-    // 6. T1: input buffer -> output buffer
-    move('t1i', 't1o', SW_RATE);
-
-    // 7. senders (a sender that is paused simply waits)
-    if (!s.pause.s) {
-      for (var i = 0; i < 4; i++) {
-        if (s.run && (s.tick + i) % H_EVERY === 0 && q.t1i.length < CELLS) { q.t1i.push('H'); mv.push({ f: 'H', from: 'sH' + (i + 1), to: 't1i' }); }
+    // 6. T1: the heads of the five input buffers go to the one output buffer, taking turns
+    for (var k = 0; k < SW_RATE; k++) {
+      if (q.t1o.length >= CELLS) break;
+      for (var t = 0; t < T1IN.length; t++) {
+        var j = (s.rr + t) % T1IN.length;
+        if (q[T1IN[j]].length) {
+          var f = q[T1IN[j]].shift(); q.t1o.push(f);
+          mv.push({ f: f, from: T1IN[j], to: 't1o' });
+          s.rr = (j + 1) % T1IN.length;
+          break;
+        }
       }
-      if (s.tick % V_EVERY === 0 && q.t1i.length < CELLS) { q.t1i.push('V'); mv.push({ f: 'V', from: 'sV', to: 't1i' }); }
     }
 
-    // 8. each INPUT buffer decides PAUSE / RESUME for the output buffer that feeds it (with a gap, so it does not flicker)
-    function decide(key, len, label) {
-      if (!s.pause[key] && len >= PAUSE_AT) { s.pause[key] = true; s.pauseCount += 1; s.order.push(label + '@' + s.tick); }
-      else if (s.pause[key] && len <= RESUME_AT) { s.pause[key] = false; }
+    // 7. senders (a sender that has been told to PAUSE simply waits)
+    for (i = 0; i < 4; i++) {
+      if (s.run && !s.pause.s[i] && (s.tick + i) % H_EVERY[i] === 0 && q[T1IN[i]].length < CELLS) { q[T1IN[i]].push('H'); mv.push({ f: 'H', from: 'sH' + (i + 1), to: T1IN[i] }); }
     }
-    decide('l1', q.t4i.length, 'T4');     // T4 pauses L1's output to T4 (H packets only)
-    decide('t1', q.l1i.length, 'L1');     // L1 pauses T1's output on the shared link (everything on it)
-    decide('s', q.t1i.length, 'T1');      // T1 pauses the links from all senders
-    if (!s.pause.l1v && q.t2i.length >= PAUSE_AT) s.pause.l1v = true; else if (s.pause.l1v && q.t2i.length <= RESUME_AT) s.pause.l1v = false;
+    if (!s.pause.s[4] && s.tick % V_EVERY === 0 && q.t1iv.length < CELLS) { q.t1iv.push('V'); mv.push({ f: 'V', from: 'sV', to: 't1iv' }); }
+
+    // 8. each INPUT buffer decides PAUSE / RESUME for the output buffer (or the sender) that feeds it (with a gap, so it does not flicker)
+    function decide(len, on, label, set) {
+      if (!on && len >= PAUSE_AT) { set(true); s.pauseCount += 1; s.order.push(label + '@' + s.tick); }
+      else if (on && len <= RESUME_AT) set(false);
+    }
+    decide(q.t4i.length, s.pause.l1, 'T4', function (v) { s.pause.l1 = v; });     // T4 pauses L1's output to T4 (H packets only)
+    decide(q.l1i.length, s.pause.t1, 'L1', function (v) { s.pause.t1 = v; });     // L1 pauses T1's output on the shared link (everything on it)
+    decide(q.t2i.length, s.pause.l1v, 'T2', function (v) { s.pause.l1v = v; });
+    for (i = 0; i < 5; i++) {
+      (function (ix) { decide(q[T1IN[ix]].length, s.pause.s[ix], SENDER_LABEL[ix], function (v) { s.pause.s[ix] = v; }); })(i);   // T1 pauses that one sender
+    }
 
     s.moves = mv;
     s.note = !s.run ? 'idle'
-      : s.pause.s ? 'senders'
+      : s.pause.s.some(function (x) { return x; }) ? 'senders'
       : s.pause.t1 ? 'l1'
       : s.pause.l1 ? 't4'
       : 'flow';
@@ -126,33 +141,41 @@
     signal: '#e8590c', signalDeep: '#b8440a', signalSoft: '#fff1e8', ok: '#1f7a4d', okSoft: '#e7f5ee',
   };
   var SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-  var SPEEDS = [{ key: 'slow', label: 'Slow', sec: 1.6 }, { key: 'normal', label: 'Normal', sec: 0.9 }, { key: 'fast', label: 'Fast', sec: 0.4 }];
-  var W = 720, H = 410;
+  var SPEEDS = [{ key: 'slow', label: 'Slow', sec: 1.2 }, { key: 'normal', label: 'Normal', sec: 0.6 }, { key: 'fast', label: 'Fast', sec: 0.25 }];
+  var W = 960, H = 450;
   var CW = 10, GAP = 1;                                   // buffer cell width and gap
-  var BW = CELLS * (CW + GAP) + 10;                      // switch box width
-  // switches: x, y, rows (one buffer row each: the input buffer on top, then the output buffers)
+  var BW = CELLS * (CW + GAP) + 10;                      // buffer row width
+  var RH = 40;                                           // buffer row height
+  // switch boxes
   var SWITCH = {
-    t1: { x: 84, y: 90, name: 'T1', rows: ['t1i', 't1o'] },
-    l1: { x: 260, y: 130, name: 'L1', rows: ['l1i', 'l1o4', 'l1o2'] },
-    t4: { x: 436, y: 14, name: 'T4', rows: ['t4i', 't4o'] },
-    t2: { x: 436, y: 290, name: 'T2', rows: ['t2i', 't2o'] },
+    t1: { x: 98, y: 40, w: 290, h: 342, name: 'T1' },
+    l1: { x: 452, y: 110, w: 142, h: 216, name: 'L1' },
+    t4: { x: 676, y: 40, w: 142, h: 160, name: 'T4' },
+    t2: { x: 676, y: 232, w: 142, h: 160, name: 'T2' },
   };
-  var ROW = {   // label of each buffer, and the switch it lives in
-    t1i: ['in from hosts', 't1'], t1o: ['out to L1', 't1'],
-    l1i: ['in from T1', 'l1'], l1o4: ['out to T4', 'l1'], l1o2: ['out to T2', 'l1'],
-    t4i: ['in from L1', 't4'], t4o: ['out to R', 't4'],
-    t2i: ['in from L1', 't2'], t2o: ['out to VR', 't2'],
+  var SY = [84, 142, 200, 258, 346];                     // y of the five T1 input rows (and of the five senders)
+  var T1MID = 215;                                       // y of T1's one output buffer
+  // buffer rows: [x of the left edge, y of the centre, switch, label, is an input buffer]
+  var ROW = {
+    t1i0: [SWITCH.t1.x + 8, SY[0], 't1', 'in · H1', true], t1i1: [SWITCH.t1.x + 8, SY[1], 't1', 'in · H2', true],
+    t1i2: [SWITCH.t1.x + 8, SY[2], 't1', 'in · H3', true], t1i3: [SWITCH.t1.x + 8, SY[3], 't1', 'in · H4', true],
+    t1iv: [SWITCH.t1.x + 8, SY[4], 't1', 'in · VS', true],
+    t1o: [SWITCH.t1.x + SWITCH.t1.w - BW - 8, T1MID, 't1', 'out · to L1', false],
+    l1i: [SWITCH.l1.x + 11, 160, 'l1', 'in · from T1', true],
+    l1o4: [SWITCH.l1.x + 11, 224, 'l1', 'out · to T4', false],
+    l1o2: [SWITCH.l1.x + 11, 288, 'l1', 'out · to T2', false],
+    t4i: [SWITCH.t4.x + 11, 96, 't4', 'in · from L1', true], t4o: [SWITCH.t4.x + 11, 160, 't4', 'out · to R', false],
+    t2i: [SWITCH.t2.x + 11, 288, 't2', 'in · from L1', true], t2o: [SWITCH.t2.x + 11, 352, 't2', 'out · to VR', false],
   };
   var NODE = {   // senders and receivers: x, y, w, h
-    sH1: [4, 36, 56, 28], sH2: [4, 72, 56, 28], sH3: [4, 108, 56, 28], sH4: [4, 144, 56, 28], sV: [4, 250, 56, 28],
-    R: [608, 80, 104, 48], VR: [608, 356, 104, 48],
+    sH1: [6, SY[0] - 22, 68, 44], sH2: [6, SY[1] - 22, 68, 44], sH3: [6, SY[2] - 22, 68, 44], sH4: [6, SY[3] - 22, 68, 44], sV: [6, SY[4] - 22, 68, 44],
+    R: [860, 160 - 28, 94, 56], VR: [860, 352 - 28, 94, 56],
   };
-  function swOf(key) { return SWITCH[ROW[key][1]]; }
-  function cellsY(key) { var sw = swOf(key); return sw.y + 44 + sw.rows.indexOf(key) * 40; }
-  function swH(sw) { return 44 + (sw.rows.length - 1) * 40 + 12 + 8; }
-  function isIn(key) { return /i$/.test(key); }
-  var IN_PAUSE = { t1i: 's', l1i: 't1', t4i: 'l1', t2i: 'l1v' };     // input buffer -> the pause flag it raises
-  var OUT_PAUSE = { t1o: 't1', l1o4: 'l1', l1o2: 'l1v' };            // output buffer -> the pause flag that stops it
+  var SENDER_NODE = ['sH1', 'sH2', 'sH3', 'sH4', 'sV'];
+  // which pause flag an input buffer raises, and which one stops an output buffer
+  var IN_PAUSE = { t1i0: ['s', 0], t1i1: ['s', 1], t1i2: ['s', 2], t1i3: ['s', 3], t1iv: ['s', 4], l1i: ['t1'], t4i: ['l1'], t2i: ['l1v'] };
+  var OUT_PAUSE = { t1o: 't1', l1o4: 'l1', l1o2: 'l1v' };
+  function flagOf(s, ref) { return ref.length > 1 ? s.pause[ref[0]][ref[1]] : s.pause[ref[0]]; }
 
   function ui() { return typeof root.UI !== 'undefined' ? root.UI : require('./ui.js'); }
   function anim() { return typeof root.Anim !== 'undefined' ? root.Anim : require('./anim.js'); }
@@ -184,18 +207,20 @@
 
   // centre of buffer cell i (0 = the head, at the right-hand end) of a buffer row
   function cellXY(key, i) {
-    var sw = swOf(key);
-    return [sw.x + BW - 5 - (i + 0.5) * (CW + GAP) + GAP / 2, cellsY(key) + CW / 2 + 1];
+    var r = ROW[key];
+    return [r[0] + BW - 5 - (i + 0.5) * (CW + GAP) + GAP / 2, r[1] + 7];
   }
-  function rowMid(key) { return cellsY(key) + CW / 2 + 1; }
+  function rowMid(key) { return ROW[key][1]; }
+  function rowL(key) { return ROW[key][0]; }
+  function rowR(key) { return ROW[key][0] + BW; }
   function nodeOut(k) { var b = NODE[k]; return [b[0] + b[2], b[1] + b[3] / 2]; }
 
   var STORY = {
     idle: 'Only the green flow is sending. Its packets go T1, L1, T2, VR and nothing waits. Press Congest.',
     flow: 'The four senders push packets toward R. R is slow, so packets pile up in T4’s output buffer, and then in its input buffer.',
     t4: 'T4’s input buffer is nearly full: it sends a PAUSE to L1’s output buffer on that port. L1’s output buffer to T4 stops and fills, and then L1’s input buffer fills with navy packets, with green ones in the same line.',
-    l1: 'L1’s input buffer is nearly full: it sends a PAUSE to T1’s output buffer on the shared port. T1 cannot send anything on that port, not even the green packets.',
-    senders: 'T1’s input buffer is nearly full too, so T1 pauses the senders. The green flow is stuck in line behind navy packets, although its own path is free.',
+    l1: 'L1’s input buffer is nearly full: it sends a PAUSE to T1’s one output buffer, on the shared port. T1 cannot send anything on that port, not even the green packets, so T1’s input buffers start to fill.',
+    senders: 'T1 has an input buffer for each sender. Each one that gets full pauses its own sender only. The green flow is stuck behind navy packets, although its own path is free.',
   };
 
   function mount(container, opts) {
@@ -206,8 +231,8 @@
     var dead = false, acc = 0;
     var speedIdx = Math.max(0, SPEEDS.map(function (x) { return x.key; }).indexOf(o.speed || 'slow'));
 
-    var box = U.el('div', 'toy hol-toy');
-    var cvs = U.canvas(W, H, 'Head-of-line blocking over several switches, with an input and an output buffer on every link.');
+    var box = U.el('div', 'toy hol-toy wide-toy');
+    var cvs = U.canvas(W, H, 'Head-of-line blocking over several switches, with an input buffer for each sender at T1 and an input and an output buffer on every link.');
     cvs.canvas.className += ' hol-canvas';
     box.appendChild(U.el('div', 'hol-stage')).appendChild(cvs.canvas);
 
@@ -244,8 +269,8 @@
     var legend = U.el('div', 'game-legend');
     [['hol-key-h', 'Navy packets go to R. R is slow, so this is the jam.'],
       ['hol-key-v', 'Green packets go to VR. Their own path is free.'],
-      ['hol-key-b', 'Every port has an input buffer (“in”) and an output buffer (“out”) of 10 spots. A packet at the head of an input buffer waits if its output buffer is full, and the packets behind it wait too.'],
-      ['hol-key-p', 'An orange arrow is a PAUSE. A full input buffer sends it to the output buffer of the device before it, on that one port, and that output buffer stops. It moves back one hop at a time.']].forEach(function (x) {
+      ['hol-key-b', 'Every port has an input buffer (“in”) and an output buffer (“out”) of 10 spots. T1 has an input buffer for each sender. A packet at the head of an input buffer waits if its output buffer is full, and the packets behind it wait too.'],
+      ['hol-key-p', 'An orange arrow is a PAUSE. A full input buffer sends it to the output buffer (or the sender) at the other end of that one port, and that side stops. It moves back one hop at a time.']].forEach(function (x) {
       var p = U.el('p', 'legend-line');
       p.appendChild(U.el('span', 'legend-swatch ' + x[0], ''));
       p.appendChild(U.el('span', 'legend-text', x[1]));
@@ -257,25 +282,25 @@
 
     // ----- drawing -----
     function drawSwitch(ctx, sw) {
-      rr(ctx, sw.x, sw.y, BW, swH(sw), 12);
+      rr(ctx, sw.x, sw.y, sw.w, sw.h, 14);
       ctx.fillStyle = C.mist; ctx.fill();
       ctx.lineWidth = 2.5; ctx.strokeStyle = C.ink; ctx.stroke();
-      ctx.fillStyle = C.ink; ctx.font = '700 16px ' + SANS; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(sw.name, sw.x + BW / 2, sw.y + 17);
+      ctx.fillStyle = C.ink; ctx.font = '700 19px ' + SANS; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(sw.name, sw.x + sw.w / 2, sw.y + 18);
     }
 
-    // one buffer row: its label, 10 cells (the head, next to leave, is on the right), and the PAUSE mark on input buffers
+    // one buffer row: its label, 10 cells (the head, next to leave, is on the right), and the PAUSE spot on input buffers
     function drawRow(ctx, key, q, arrivals, s) {
-      var sw = swOf(key), cy = cellsY(key), inRow = isIn(key);
-      var raising = inRow && s.pause[IN_PAUSE[key]];          // an input buffer that is sending a PAUSE
-      var stopped = !inRow && s.pause[OUT_PAUSE[key]];        // an output buffer that has been told to stop
+      var r = ROW[key], inRow = r[4];
+      var raising = inRow && flagOf(s, IN_PAUSE[key]);          // an input buffer that is sending a PAUSE
+      var stopped = !inRow && s.pause[OUT_PAUSE[key]];          // an output buffer that has been told to stop
       var hot = raising || stopped;
-      rr(ctx, sw.x + 4, cy - 17, BW - 8, 34, 6);
+      rr(ctx, r[0], r[1] - RH / 2, BW, RH, 7);
       ctx.fillStyle = hot ? C.signalSoft : C.paper; ctx.fill();
-      ctx.lineWidth = hot ? 2 : 1; ctx.strokeStyle = hot ? C.signal : C.line; ctx.stroke();
+      ctx.lineWidth = hot ? 2.5 : 1.2; ctx.strokeStyle = hot ? C.signal : C.line; ctx.stroke();
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.font = '700 10px ' + SANS; ctx.fillStyle = hot ? C.signalDeep : C.muted;
-      ctx.fillText(ROW[key][0] + (stopped ? ' · PAUSED' : ''), sw.x + 9, cy - 8);
+      ctx.font = '700 12px ' + SANS; ctx.fillStyle = hot ? C.signalDeep : C.muted;
+      ctx.fillText(r[3] + (stopped ? ' · PAUSED' : ''), r[0] + 6, r[1] - 10);
       var shown = q.length - (arrivals || 0);
       for (var i = 0; i < CELLS; i++) {
         var c = cellXY(key, i);
@@ -284,26 +309,27 @@
         if (f && i < shown) { ctx.fillStyle = f === 'V' ? C.ok : C.ink; ctx.fill(); }
         else { ctx.fillStyle = C.mist2; ctx.fill(); }
       }
-      if (inRow) {                                            // the PAUSE line: spot 8
+      if (inRow) {                                            // the PAUSE spot: spot 8
         var pl = cellXY(key, PAUSE_AT - 1);
         ctx.strokeStyle = C.signalDeep; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(pl[0] - (CW + GAP) / 2, cy - 3); ctx.lineTo(pl[0] - (CW + GAP) / 2, cy + CW + 5); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(pl[0] - (CW + GAP) / 2, r[1] + 1); ctx.lineTo(pl[0] - (CW + GAP) / 2, r[1] + 16); ctx.stroke();
       }
     }
 
-    function node(ctx, key, label, tone) {
+    function node(ctx, key, label, sub, tone, hot) {
       var b = NODE[key];
       rr(ctx, b[0], b[1], b[2], b[3], 9);
-      ctx.fillStyle = tone === 'v' ? C.okSoft : C.mist; ctx.fill();
-      ctx.lineWidth = 1.5; ctx.strokeStyle = tone === 'v' ? C.ok : C.line; ctx.stroke();
-      ctx.fillStyle = C.ink; ctx.font = '700 13px ' + SANS; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(label, b[0] + b[2] / 2, b[1] + b[3] / 2);
+      ctx.fillStyle = hot ? C.signalSoft : (tone === 'v' ? C.okSoft : C.mist); ctx.fill();
+      ctx.lineWidth = hot ? 2.5 : 1.5; ctx.strokeStyle = hot ? C.signal : (tone === 'v' ? C.ok : C.line); ctx.stroke();
+      ctx.fillStyle = C.ink; ctx.font = '700 14px ' + SANS; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(label, b[0] + b[2] / 2, b[1] + b[3] / 2 - (sub ? 8 : 0));
+      if (sub) { ctx.font = '600 12px ' + SANS; ctx.fillStyle = hot ? C.signalDeep : C.muted; ctx.fillText(sub, b[0] + b[2] / 2, b[1] + b[3] / 2 + 10); }
     }
 
     function pill(ctx, text, x, y) {
-      ctx.font = '700 11px ' + SANS;
-      var w = (ctx.measureText ? ctx.measureText(text).width : 36) + 10;
-      rr(ctx, x - w / 2, y - 9, w, 18, 9);
+      ctx.font = '700 12px ' + SANS;
+      var w = (ctx.measureText ? ctx.measureText(text).width : 36) + 12;
+      rr(ctx, x - w / 2, y - 10, w, 20, 10);
       ctx.fillStyle = C.paper; ctx.fill();
       ctx.lineWidth = 1.5; ctx.strokeStyle = C.signal; ctx.stroke();
       ctx.fillStyle = C.signalDeep; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -323,25 +349,25 @@
         ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
         if (ctx.setLineDash) ctx.setLineDash([]);
       };
-      var t1in = rowMid('t1i'), sw = SWITCH;
-      ['sH1', 'sH2', 'sH3', 'sH4', 'sV'].forEach(function (k) {
-        var a = nodeOut(k);
-        lk(a[0], a[1], sw.t1.x, t1in, s.pause.s);
-      });
-      var xT1 = sw.t1.x + BW, xL1 = sw.l1.x, xL1r = sw.l1.x + BW, xT4 = sw.t4.x;
-      lk(xT1, rowMid('t1o'), xL1, rowMid('l1i'), s.pause.t1, 5);          // the shared link: thick
-      lk(xL1r, rowMid('l1o4'), xT4, rowMid('t4i'), s.pause.l1);
-      lk(xL1r, rowMid('l1o2'), xT4, rowMid('t2i'), s.pause.l1v);
-      lk(xT4 + BW, rowMid('t4o'), NODE.R[0], rowMid('t4o'), false);
-      lk(xT4 + BW, rowMid('t2o'), NODE.VR[0], rowMid('t2o'), false);
+      var sw = SWITCH;
+      for (i = 0; i < 5; i++) {
+        var a = nodeOut(SENDER_NODE[i]);
+        lk(a[0], a[1], sw.t1.x, SY[i], s.pause.s[i]);                                  // a sender's own link into T1
+        lk(rowR(T1IN[i]), SY[i], rowL('t1o'), T1MID, false, 1.5);                       // inside T1: input buffer -> the one output buffer
+      }
+      lk(sw.t1.x + sw.t1.w, T1MID, sw.l1.x, rowMid('l1i'), s.pause.t1, 5);             // the shared link: thick
+      lk(sw.l1.x + sw.l1.w, rowMid('l1o4'), sw.t4.x, rowMid('t4i'), s.pause.l1);
+      lk(sw.l1.x + sw.l1.w, rowMid('l1o2'), sw.t2.x, rowMid('t2i'), s.pause.l1v);
+      lk(sw.t4.x + sw.t4.w, rowMid('t4o'), NODE.R[0], rowMid('t4o'), false);
+      lk(sw.t2.x + sw.t2.w, rowMid('t2o'), NODE.VR[0], rowMid('t2o'), false);
 
       // senders and receivers
-      ['sH1', 'sH2', 'sH3', 'sH4'].forEach(function (k, j) { node(ctx, k, 'H' + (j + 1), 'h'); });
-      node(ctx, 'sV', 'VS', 'v');
-      node(ctx, 'R', 'R (slow)', 'h');
-      node(ctx, 'VR', 'VR', 'v');
-      ctx.fillStyle = C.muted; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'center';
-      ctx.fillText('innocent flow', 32, 296);
+      for (i = 0; i < 4; i++) node(ctx, SENDER_NODE[i], 'H' + (i + 1), s.pause.s[i] ? 'PAUSED' : (s.run ? 'sending' : 'ready'), 'h', s.pause.s[i]);
+      node(ctx, 'sV', 'VS', s.pause.s[4] ? 'PAUSED' : 'sending', 'v', s.pause.s[4]);
+      node(ctx, 'R', 'R', 'slow', 'h', false);
+      node(ctx, 'VR', 'VR', 'free path', 'v', false);
+      ctx.fillStyle = C.ok; ctx.font = '700 12px ' + SANS; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('innocent flow', 40, SY[4] + 36);
 
       // switches with their buffers (packets that arrive this tick glide in; the rest are drawn in place)
       var arr = {};
@@ -349,25 +375,24 @@
       ['t1', 'l1', 't4', 't2'].forEach(function (k) { drawSwitch(ctx, sw[k]); });
       Object.keys(ROW).forEach(function (k) { drawRow(ctx, k, s.q[k], arr[k], s); });
 
-      // PAUSE arrows: from the full input buffer of B back to the output buffer of A, on the same link
+      // PAUSE arrows: from the full input buffer of B back to the output buffer (or the sender) of A, on the same link
       if (s.pause.l1) {
-        arrow(ctx, xT4 - 4, rowMid('t4i') + 12, xL1r + 4, rowMid('l1o4') + 12, C.signal, 3);
-        pill(ctx, 'PAUSE', (xT4 + xL1r) / 2, (rowMid('t4i') + rowMid('l1o4')) / 2 + 12);
+        arrow(ctx, sw.t4.x - 4, rowMid('t4i') + 14, sw.l1.x + sw.l1.w + 4, rowMid('l1o4') + 14, C.signal, 3);
+        pill(ctx, 'PAUSE', (sw.t4.x + sw.l1.x + sw.l1.w) / 2, (rowMid('t4i') + rowMid('l1o4')) / 2 + 14);
       }
       if (s.pause.l1v) {
-        arrow(ctx, xT4 - 4, rowMid('t2i') - 12, xL1r + 4, rowMid('l1o2') - 12, C.signal, 3);
-        pill(ctx, 'PAUSE', (xT4 + xL1r) / 2, (rowMid('t2i') + rowMid('l1o2')) / 2 - 12);
+        arrow(ctx, sw.t2.x - 4, rowMid('t2i') - 14, sw.l1.x + sw.l1.w + 4, rowMid('l1o2') - 14, C.signal, 3);
+        pill(ctx, 'PAUSE', (sw.t2.x + sw.l1.x + sw.l1.w) / 2, (rowMid('t2i') + rowMid('l1o2')) / 2 - 14);
       }
       if (s.pause.t1) {
-        arrow(ctx, xL1 - 4, rowMid('l1i') + 12, xT1 + 4, rowMid('t1o') + 12, C.signal, 3);
-        pill(ctx, 'PAUSE', (xL1 + xT1) / 2, rowMid('l1i') + 30);
+        arrow(ctx, sw.l1.x - 4, rowMid('l1i') + 14, sw.t1.x + sw.t1.w + 4, T1MID + 14, C.signal, 3);
+        pill(ctx, 'PAUSE', (sw.l1.x + sw.t1.x + sw.t1.w) / 2, (rowMid('l1i') + T1MID) / 2 + 30);
       }
-      if (s.pause.s) {
-        ['sH1', 'sH2', 'sH3', 'sH4', 'sV'].forEach(function (k) {
-          var a = nodeOut(k);
-          arrow(ctx, sw.t1.x - 4, t1in + 8, a[0] + 6, a[1] + 8, C.signal, 2.5);
-        });
-        pill(ctx, 'PAUSE', 36, 22);
+      for (i = 0; i < 5; i++) {
+        if (!s.pause.s[i]) continue;
+        var nb = NODE[SENDER_NODE[i]];
+        arrow(ctx, sw.t1.x - 4, SY[i] + 14, nb[0] + nb[2] + 4, SY[i] + 14, C.signal, 2.5);
+        pill(ctx, 'PAUSE', (sw.t1.x + nb[0] + nb[2]) / 2, SY[i] - 16);
       }
 
       // moving packets
@@ -376,7 +401,7 @@
         var from, to, atEnd = (m.to === 'R' || m.to === 'VR');
         if (NODE[m.from]) from = nodeOut(m.from);
         else from = cellXY(m.from, 0);
-        if (atEnd) to = [NODE[m.to][0] + 8, NODE[m.to][1] + NODE[m.to][3] / 2];
+        if (atEnd) to = [NODE[m.to][0] + 8, rowMid(m.from)];
         else {
           // arriving packets take the spots at the tail of the buffer, one after the other
           var qlen = s.q[m.to].length;
@@ -399,7 +424,8 @@
     function sync() {
       speedNum.textContent = Math.round(vSpeed(state) * 100) + '%';
       pauseNum.textContent = String(state.pauseCount);
-      pauseStat.className = 'hol-stat hol-stat-pause' + (state.pause.l1 || state.pause.t1 || state.pause.s || state.pause.l1v ? ' is-live' : '');
+      var anyS = state.pause.s.some(function (x) { return x; });
+      pauseStat.className = 'hol-stat hol-stat-pause' + (state.pause.l1 || state.pause.t1 || anyS || state.pause.l1v ? ' is-live' : '');
       speedStat.className = 'hol-stat' + (state.run && vSpeed(state) < 0.5 ? ' is-low' : '');
       var msg = STORY[state.note] || STORY.idle;
       if (state.run && vSpeed(state) >= 0.5 && state.note === 'flow' && state.pauseCount > 0) msg = 'A PAUSE ended and packets move again. Watch whether the green flow keeps up.';
@@ -409,7 +435,8 @@
       if (playBtn) playBtn.textContent = loop.isPlaying() ? 'Pause' : 'Play';
       speedBtn.textContent = 'Speed: ' + SPEEDS[speedIdx].label;
       var q = state.q;
-      cvs.canvas.setAttribute('aria-label', 'Head-of-line blocking. Input and output buffers of 10 spots: T1 in ' + q.t1i.length + ', out ' + q.t1o.length +
+      cvs.canvas.setAttribute('aria-label', 'Head-of-line blocking. Buffers of 10 spots. T1 input buffers: H1 ' + q.t1i0.length + ', H2 ' + q.t1i1.length + ', H3 ' + q.t1i2.length +
+        ', H4 ' + q.t1i3.length + ', VS ' + q.t1iv.length + '; T1 out ' + q.t1o.length +
         '; L1 in ' + q.l1i.length + ', out to T4 ' + q.l1o4.length + ', out to T2 ' + q.l1o2.length +
         '; T4 in ' + q.t4i.length + ', out ' + q.t4o.length + '. PAUSE count ' + state.pauseCount + '. Green flow speed ' + Math.round(vSpeed(state) * 100) + ' percent.');
     }
@@ -440,7 +467,7 @@
     };
   }
 
-  var Hol = { create: create, step: step, setRun: setRun, vSpeed: vSpeed, mount: mount, CELLS: CELLS, PAUSE_AT: PAUSE_AT, RESUME_AT: RESUME_AT, KEYS: KEYS };
+  var Hol = { create: create, step: step, setRun: setRun, vSpeed: vSpeed, mount: mount, CELLS: CELLS, PAUSE_AT: PAUSE_AT, RESUME_AT: RESUME_AT, KEYS: KEYS, T1IN: T1IN };
   root.Hol = Hol;
   if (typeof module !== 'undefined' && module.exports) module.exports = Hol;
 })(typeof window !== 'undefined' ? window : globalThis);

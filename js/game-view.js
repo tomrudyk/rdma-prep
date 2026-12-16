@@ -24,6 +24,7 @@
   var GATE_TICKS = 150;   // about 40 s at Slow, which is the default speed
   var WARN_LABEL = { low: 'Early', mid: 'Middle', high: 'Late' };
   var SPEEDS = [{ key: 'slow', label: 'Slow', v: 0.25 }, { key: 'normal', label: 'Normal', v: 0.6 }, { key: 'fast', label: 'Fast', v: 1.5 }];
+  var ROWS_FIXED = 250;       // width of a switch in rows mode apart from the 40 spots of an input buffer
   var FLASH = 1.6;            // seconds a slow-down warning stays on screen (long enough to follow it)
 
   function game() { return typeof root.Game !== 'undefined' ? root.Game : require('./game.js').Game; }
@@ -73,11 +74,20 @@
     ctx.fill();
   }
 
-  function layout(W, maxLanes, lanes, victim, n, bufs) {
+  function layout(W, maxLanes, lanes, victim, n, bufs, rows) {
     var narrow = W < 520;
     var sbw = narrow ? 62 : 100;
     var swx = sbw + (narrow ? (bufs ? 76 : 50) : (bufs ? 210 : 150)), sww = narrow ? 86 : 120;
     var rcw = narrow ? 62 : 104, rcx = W - rcw - 4;
+    // rows (page 5): the switch shows one input buffer per sender (up to 40 spots each), a meter for all of them
+    // together, and the output buffer toward the receiver. It needs a wide drawing.
+    var rowsOn = !!rows && !narrow && W >= 780, pitch = 0;
+    if (rowsOn) {
+      swx = sbw + 100;
+      var avail = rcx - swx - 90;
+      pitch = Math.max(3, Math.min(9, Math.floor((avail - ROWS_FIXED) / 40)));
+      sww = 40 * pitch + ROWS_FIXED;
+    }
     var laneMax = narrow ? 34 : 38;
     var top = 40, bottom = 12;
     var H = top + bottom + maxLanes * laneMax;
@@ -87,7 +97,7 @@
     // bufs: the senders first meet Switch 1; its one output port feeds Switch 2 (the switch with the buffer)
     var span = swx - (sbw + 4), s1x = sbw + 4 + span * 0.1, s1w = narrow ? 26 : 74;
     return { W: W, H: H, narrow: narrow, sbw: sbw, swx: swx, sww: sww, rcw: rcw, rcx: rcx, laneH: laneH, y0: y0,
-      boxH: Math.min(30, laneH - 5), lanes: lanes, n: n, victim: victim, bufs: !!bufs, s1x: s1x, s1w: s1w };
+      boxH: Math.min(30, laneH - 5), lanes: lanes, n: n, victim: victim, bufs: !!bufs, s1x: s1x, s1w: s1w, rows: rowsOn, pitch: pitch };
   }
 
   function mount(container, opts) {
@@ -96,7 +106,7 @@
     var motion = !!o.motion;
     var controls = Array.isArray(o.controls) ? o.controls : [];
     var cfg = o.config && typeof o.config === 'object' ? o.config : {};
-    var victim = !!o.victim, congestMode = !!o.congest, bufs = !!o.buffers;   // bufs: label the input buffer and draw data / PAUSE arrows
+    var victim = !!o.victim, congestMode = !!o.congest, bufs = !!o.buffers, rows = !bufs && !victim;   // bufs: label the input buffer and draw data / PAUSE arrows
     var onEvent = typeof o.onEvent === 'function' ? o.onEvent : null;
     var has = function (k) { return controls.indexOf(k) >= 0; };
 
@@ -131,7 +141,7 @@
     if (congestMode) setRates(0);
 
     // ----- DOM -----
-    var box = U.el('div', 'toy game-toy');
+    var box = U.el('div', 'toy game-toy' + (rows ? ' wide-toy' : ''));
     if (o.goal) {
       var goal = U.el('p', 'game-goal');
       goal.appendChild(U.el('span', 'game-goal-tag', 'Goal'));
@@ -257,6 +267,12 @@
       portKey.appendChild(U.el('span', 'legend-text', 'All four senders send into Switch 1, which sends everything over one cable: out of its output buffer, into the input buffer of port P1 on Switch 2. Switch 2 has other ports too (P2, P3), but no cable from Switch 1 reaches them. When Switch 2\u2019s input buffer fills, it sends PAUSE back to Switch 1\u2019s output buffer on that cable, so all four flows stop together. (Then Switch 1\u2019s output buffer fills and Switch 1 has to pause the senders. Page 4 shows that part.)'));
       legend.appendChild(portKey);
     }
+    if (rows) {
+      var bufKey = U.el('p', 'legend-line');
+      bufKey.appendChild(U.el('span', 'legend-swatch legend-port', ''));
+      bufKey.appendChild(U.el('span', 'legend-text', 'Each sender has its own input buffer in the switch (a row of up to 40 spots). The bar next to them adds them up: PAUSE is sent when they together pass the PAUSE line, and then every sender stops. The output buffer is the port toward the receiver: it sends one packet per tick, and the packets that leave marked are orange.'));
+      legend.appendChild(bufKey);
+    }
     if (has('signal')) {
       var warnKey = U.el('p', 'legend-line');
       warnKey.appendChild(U.el('span', 'legend-swatch legend-warn', ''));
@@ -276,8 +292,8 @@
         var r = stage.getBoundingClientRect ? stage.getBoundingClientRect() : null;
         if (r && r.width > 0) w = r.width;
       } catch (e) { /* keep the default */ }
-      w = Math.max(300, Math.min(720, Math.floor(w)));
-      var next = layout(w, maxLanes(), lanesCount(), victim, state.senders.length, bufs);
+      w = Math.max(300, Math.min(rows ? 1100 : 720, Math.floor(w)));
+      var next = layout(w, maxLanes(), lanesCount(), victim, state.senders.length, bufs, rows);
       var dpr = Math.max(1, Math.min(3, root.devicePixelRatio || 1));
       var same = L && L.W === next.W && L.H === next.H;
       L = next;
@@ -295,6 +311,79 @@
 
     // ----- drawing -----
     function laneY(i) { return L.y0 + (i + 0.5) * L.laneH; }
+
+    // ----- the switch in rows mode (page 5) -----
+    // Honest mapping from the game state: game.js keeps one counter per sender in the switch (senders[i].q), so each
+    // sender gets its own INPUT buffer row; the PAUSE level and the warn level apply to all of them together (the meter).
+    // The game has no second queue: the receiver link takes one packet per tick. The OUTPUT buffer shows the packets that
+    // have just left toward the receiver (at most two), orange if they carry the ECN mark.
+    function drawRowsSwitch(s, n, yTop, yBot, cyMid) {
+      var p = L.pitch, cell = p - 1, i, j, mw, mx, my, mh;
+      var bx = L.swx, by = yTop - 6, bw = L.sww, bh = yBot - yTop + 12;
+      var rowH = Math.max(10, Math.min(22, L.laneH - 8));
+      var rowX = bx + 46, rowW = 40 * p + 4;
+      rr(ctx, bx, by, bw, bh, 12);
+      ctx.fillStyle = C.paper; ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = s.paused ? C.signal : C.ink; ctx.stroke();
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      ctx.fillStyle = C.ink; ctx.font = '700 15px ' + SANS;
+      ctx.fillText('Switch', bx + 4, by - 12);
+      ctx.fillStyle = C.muted; ctx.font = '600 12px ' + SANS;
+      ctx.fillText('input buffer of each sender', rowX + 48, by - 12);
+      for (i = 0; i < n; i++) {
+        var ly = laneY(i), sd = s.senders[i], q = Math.max(0, Math.min(40, sd.q || 0)), qm = Math.max(0, Math.min(q, sd.qm || 0));
+        ctx.fillStyle = C.muted; ctx.font = '700 12px ' + SANS; ctx.textAlign = 'left';
+        ctx.fillText('in ' + (i + 1), bx + 10, ly);
+        rr(ctx, rowX, ly - rowH / 2, rowW, rowH, 4);
+        ctx.fillStyle = C.mist; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = C.line; ctx.stroke();
+        for (j = 0; j < 40; j++) {
+          var cx = rowX + rowW - 2 - (j + 1) * p + 1;        // spot 0 is the head, at the right-hand end
+          ctx.fillStyle = j < q ? (j < qm ? C.signal : C.ink) : C.mist2;
+          ctx.fillRect(cx, ly - rowH / 2 + 3, cell, rowH - 6);
+        }
+      }
+      // all the input buffers together: the PAUSE level and the warn level are measured on this
+      mw = 30; mx = rowX + rowW + 16; my = by + 26; mh = Math.max(40, bh - 40);
+      ctx.fillStyle = C.muted; ctx.font = '600 12px ' + SANS; ctx.textAlign = 'center';
+      ctx.fillText('all inputs', mx + mw / 2, by + 12);
+      var fillFrac = s.capacity > 0 ? Math.max(0, Math.min(1, s.queue / s.capacity)) : 0;
+      ctx.fillStyle = C.mist2; rr(ctx, mx, my, mw, mh, 5); ctx.fill();
+      if (fillFrac > 0) {
+        ctx.fillStyle = (s.paused || fillFrac * 100 >= s.config.pausePct - 10) ? C.signal : C.ink;
+        rr(ctx, mx, my + mh * (1 - fillFrac), mw, mh * fillFrac, 5); ctx.fill();
+      }
+      var ly2 = my + mh * (1 - s.config.pausePct / 100);
+      ctx.strokeStyle = C.signalDeep; ctx.lineWidth = 2;
+      if (ctx.setLineDash) ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(mx - 6, ly2); ctx.lineTo(mx + mw + 6, ly2); ctx.stroke();
+      if (ctx.setLineDash) ctx.setLineDash([]);
+      ctx.fillStyle = C.signalDeep; ctx.font = '700 12px ' + SANS; ctx.textAlign = 'left';
+      ctx.fillText('PAUSE', mx + mw + 9, ly2);
+      if (s.config.signal) {
+        var wy = my + mh * (1 - { low: 0.2, mid: 0.4, high: 0.7 }[s.config.warn]);
+        ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5;
+        if (ctx.setLineDash) ctx.setLineDash([2, 3]);
+        ctx.beginPath(); ctx.moveTo(mx - 6, wy); ctx.lineTo(mx + mw + 6, wy); ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
+        ctx.fillStyle = C.ink; ctx.font = '600 12px ' + SANS; ctx.fillText('warn', mx + mw + 9, wy);
+      }
+      // the output buffer toward the receiver
+      var ox = mx + mw + 76, oy = cyMid - 15;
+      ctx.fillStyle = C.muted; ctx.font = '700 12px ' + SANS; ctx.textAlign = 'center';
+      ctx.fillText('out · to receiver', ox + 30, oy - 12);
+      rr(ctx, ox, oy, 60, 30, 6);
+      ctx.fillStyle = C.paper; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = C.line; ctx.stroke();
+      var slot = [null, null, null];
+      s.packets.forEach(function (pk) { if (pk.leg === 'out' && pk.age >= 0 && pk.age < 3) slot[pk.age] = pk; });
+      for (j = 0; j < 3; j++) {
+        rr(ctx, ox + 5 + j * 18, oy + 5, 14, 20, 3);
+        ctx.fillStyle = slot[j] ? (slot[j].marked ? C.signal : C.ink) : C.mist2; ctx.fill();
+      }
+      ctx.fillStyle = C.muted; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'center';
+      ctx.fillText('1 packet per tick', ox + 30, oy + 44);
+      if (s.config.signal) { ctx.fillStyle = C.signalDeep; ctx.fillText('orange = ECN-marked', ox + 30, oy + 58); }
+      ctx.textAlign = 'start';
+    }
 
     function draw(frac) {
       if (dead || !ctx) return;
@@ -399,40 +488,44 @@
         if (bars[i] > 0.02) { ctx.fillStyle = hot ? C.signal : C.ink; rr(ctx, bx, bby, Math.max(5, bw * bars[i]), 5, 2.5); ctx.fill(); }
       }
 
-      // switch with queue meter
-      var swBot = victim ? laneY(n) + L.boxH / 2 + 4 : yBot + 6;
-      rr(ctx, L.swx, yTop - 6, L.sww, swBot - yTop + 6, 12);
-      ctx.fillStyle = C.paper; ctx.fill();
-      ctx.lineWidth = 2.5; ctx.strokeStyle = s.paused ? C.signal : C.ink; ctx.stroke();
-      ctx.fillStyle = C.ink; ctx.font = '700 ' + (narrow ? 12 : 14) + 'px ' + SANS; ctx.textAlign = 'center';
-      var mBot = victim ? laneY(n) + L.boxH / 2 : yBot;   // with an innocent flow, the buffer column reaches its lane too
-      var mh = Math.max(30, mBot - yTop - 52);
-      var mw = narrow ? 24 : 34, mx = narrow ? L.swx + (L.sww - mw) / 2 : L.swx + 14, my = yTop + 22;
-      ctx.fillText(bufs ? (narrow ? 'S2' : 'Switch 2') : 'Switch', L.swx + L.sww / 2, yTop + 8);
-      var fillFrac = s.capacity > 0 ? Math.max(0, Math.min(1, s.queue / s.capacity)) : 0;
-      ctx.fillStyle = C.mist2; rr(ctx, mx, my, mw, mh, 5); ctx.fill();
-      if (fillFrac > 0) {
-        ctx.fillStyle = (s.paused || fillFrac * 100 >= s.config.pausePct - 10) ? C.signal : C.ink;
-        rr(ctx, mx, my + mh * (1 - fillFrac), mw, mh * fillFrac, 5); ctx.fill();
-      }
-      var ly = my + mh * (1 - s.config.pausePct / 100);
-      ctx.strokeStyle = C.signalDeep; ctx.lineWidth = 2;
-      if (ctx.setLineDash) ctx.setLineDash([4, 3]);
-      ctx.beginPath(); ctx.moveTo(mx - 6, ly); ctx.lineTo(mx + mw + 6, ly); ctx.stroke();
-      if (ctx.setLineDash) ctx.setLineDash([]);
-      if (!narrow) {
-        ctx.fillStyle = C.signalDeep; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'left';
-        ctx.fillText('PAUSE', mx + mw + 9, ly);
-      }
-      ctx.fillStyle = C.muted; ctx.font = '600 ' + (narrow ? 10 : 11) + 'px ' + SANS; ctx.textAlign = 'center';
-      ctx.fillText(bufs ? (narrow ? 'input' : 'input buffer') : 'queue', mx + mw / 2, my + mh + 10);
-      if (s.config.signal) {
-        var wy = my + mh * (1 - { low: 0.2, mid: 0.4, high: 0.7 }[s.config.warn]);
-        ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5;
-        if (ctx.setLineDash) ctx.setLineDash([2, 3]);
-        ctx.beginPath(); ctx.moveTo(mx - 6, wy); ctx.lineTo(mx + mw + 6, wy); ctx.stroke();
+      // switch with its buffers
+      var mw, mx, my, mh;
+      if (L.rows) drawRowsSwitch(s, n, yTop, yBot, cyMid);
+      else {
+        var swBot = victim ? laneY(n) + L.boxH / 2 + 4 : yBot + 6;
+        rr(ctx, L.swx, yTop - 6, L.sww, swBot - yTop + 6, 12);
+        ctx.fillStyle = C.paper; ctx.fill();
+        ctx.lineWidth = 2.5; ctx.strokeStyle = s.paused ? C.signal : C.ink; ctx.stroke();
+        ctx.fillStyle = C.ink; ctx.font = '700 ' + (narrow ? 12 : 14) + 'px ' + SANS; ctx.textAlign = 'center';
+        var mBot = victim ? laneY(n) + L.boxH / 2 : yBot;   // with an innocent flow, the buffer column reaches its lane too
+        var mh = Math.max(30, mBot - yTop - 52);
+        var mw = narrow ? 24 : 34, mx = narrow ? L.swx + (L.sww - mw) / 2 : L.swx + 14, my = yTop + 22;
+        ctx.fillText(bufs ? (narrow ? 'S2' : 'Switch 2') : 'Switch', L.swx + L.sww / 2, yTop + 8);
+        var fillFrac = s.capacity > 0 ? Math.max(0, Math.min(1, s.queue / s.capacity)) : 0;
+        ctx.fillStyle = C.mist2; rr(ctx, mx, my, mw, mh, 5); ctx.fill();
+        if (fillFrac > 0) {
+          ctx.fillStyle = (s.paused || fillFrac * 100 >= s.config.pausePct - 10) ? C.signal : C.ink;
+          rr(ctx, mx, my + mh * (1 - fillFrac), mw, mh * fillFrac, 5); ctx.fill();
+        }
+        var ly = my + mh * (1 - s.config.pausePct / 100);
+        ctx.strokeStyle = C.signalDeep; ctx.lineWidth = 2;
+        if (ctx.setLineDash) ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(mx - 6, ly); ctx.lineTo(mx + mw + 6, ly); ctx.stroke();
         if (ctx.setLineDash) ctx.setLineDash([]);
-        if (!narrow) { ctx.fillStyle = C.ink; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'left'; ctx.fillText('warn', mx + mw + 9, wy); }
+        if (!narrow) {
+          ctx.fillStyle = C.signalDeep; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'left';
+          ctx.fillText('PAUSE', mx + mw + 9, ly);
+        }
+        ctx.fillStyle = C.muted; ctx.font = '600 ' + (narrow ? 10 : 11) + 'px ' + SANS; ctx.textAlign = 'center';
+        ctx.fillText(bufs ? (narrow ? 'input' : 'input buffer') : (narrow ? 'input' : 'input buffers'), mx + mw / 2, my + mh + 10);
+        if (s.config.signal) {
+          var wy = my + mh * (1 - { low: 0.2, mid: 0.4, high: 0.7 }[s.config.warn]);
+          ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5;
+          if (ctx.setLineDash) ctx.setLineDash([2, 3]);
+          ctx.beginPath(); ctx.moveTo(mx - 6, wy); ctx.lineTo(mx + mw + 6, wy); ctx.stroke();
+          if (ctx.setLineDash) ctx.setLineDash([]);
+          if (!narrow) { ctx.fillStyle = C.ink; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'left'; ctx.fillText('warn', mx + mw + 9, wy); }
+        }
       }
 
       // Switch 2's ports, drawn on top of its edge: P1 is the one cable from Switch 1. The other ports
@@ -536,7 +629,12 @@
 
       // PAUSE sign
       if (s.paused) {
-        var pw = narrow ? 70 : 84, pxx = L.swx + L.sww / 2 - pw / 2;
+        var pw = narrow ? 70 : 84, pxx = L.rows ? (L.sbw + L.swx) / 2 - pw / 2 : L.swx + L.sww / 2 - pw / 2;
+        if (L.rows) for (i = 0; i < n; i++) {          // PAUSE goes from the full input buffers back to every sender
+          ctx.strokeStyle = C.signal; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.moveTo(L.swx - 2, laneY(i) - 9); ctx.lineTo(L.sbw + 14, laneY(i) - 9); ctx.stroke();
+          arrowHead(ctx, L.sbw + 8, laneY(i) - 9, -1, 8, C.signal);
+        }
         rr(ctx, pxx, 4, pw, 26, 13);
         ctx.fillStyle = C.signal; ctx.fill();
         ctx.fillStyle = '#ffffff'; ctx.font = '700 ' + (narrow ? 13 : 15) + 'px ' + SANS; ctx.textAlign = 'center';

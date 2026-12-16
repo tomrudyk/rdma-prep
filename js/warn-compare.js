@@ -67,7 +67,8 @@
   var SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
   var SPEEDS = [{ key: 'slow', label: 'Slow', sec: 0.25 }, { key: 'normal', label: 'Normal', sec: 0.08 }, { key: 'fast', label: 'Fast', sec: 0.025 }];
   var LINE_STYLE = [{ col: C.ink, dash: [] }, { col: C.steel, dash: [7, 4] }, { col: C.muted, dash: [2, 4] }];
-  var W = 640, H1 = 118, H2 = 250;
+  var BLK = 204;                       // height of one run's block in the strip
+  var WARN_AT = { low: 0.2, mid: 0.4, high: 0.7 };   // where each run's warning level sits, as a share of the buffers
 
   function mount(container, opts) {
     var o = opts || {};
@@ -78,10 +79,14 @@
     var dead = false, acc = 0;
     var speedIdx = Math.max(0, SPEEDS.map(function (x) { return x.key; }).indexOf(o.speed || 'slow'));
 
-    var box = U.el('div', 'toy warncompare');
+    // wide screens: three runs side by side in a wide drawing; narrow screens: the three runs stacked
+    var wide = !(typeof root.innerWidth === 'number' && root.innerWidth > 0 && root.innerWidth < 900);
+    var W = wide ? 860 : 400, H2 = wide ? 270 : 250;
+    var WS = wide ? 1100 : 400, H1 = wide ? BLK : BLK * 3;
+    var box = U.el('div', 'toy warncompare wide-toy');
     box.appendChild(U.el('h3', 'warncompare-title', 'Compare the three warning levels'));
     box.appendChild(U.el('p', 'warncompare-lead', 'Same senders, slow-down signal on. Only the moment of the warning differs. Compare the bars: how many times was each run paused?'));
-    var strip = U.canvas(W, H1, 'Three runs side by side, labelled Early, Middle and Late. Each shows its switch buffer and whether PAUSE is active.');
+    var strip = U.canvas(WS, H1, 'Three runs, labelled Early, Middle and Late. Each shows the input buffer of every sender in its switch, all of them together with the PAUSE level and the warn level, the output buffer toward the receiver, and whether PAUSE is active.');
     strip.canvas.className += ' warncompare-canvas';
     box.appendChild(strip.canvas);
     var chart = U.canvas(W, H2, 'Bar chart of the number of PAUSEs in each run, and a line graph of the same counts over time.');
@@ -103,40 +108,82 @@
     if (!motion) box.appendChild(U.caption('Animation is off: use Play or Step.'));
     container.appendChild(box);
 
+    // One run's block: an input buffer per sender (a bar each, one counter per sender in the game), all of them
+    // together with the PAUSE level and this run's warn level, and the output buffer toward the receiver
+    // (the packets that have just left, orange when they carry the ECN mark).
+    function drawBlock(r, i, x0, y0, bw) {
+      var ctx = strip.ctx, g = r.game, n = g.senders.length, k, j;
+      var outW = bw > 300 ? 84 : 62, labW = 26, barW = bw - labW - outW - 14;
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      ctx.fillStyle = C.ink; ctx.font = '700 15px ' + SANS;
+      ctx.fillText(r.label + ' warning', x0, y0 + 14);
+      ctx.fillStyle = g.paused ? C.signalDeep : C.muted; ctx.font = '700 13px ' + SANS; ctx.textAlign = 'right';
+      ctx.fillText(g.paused ? 'PAUSED' : 'sending', x0 + bw, y0 + 14);
+      ctx.fillStyle = C.muted; ctx.font = '600 12px ' + SANS; ctx.textAlign = 'left';
+      ctx.fillText('input buffer of each sender', x0, y0 + 36);
+      var rp = Math.min(14, Math.floor(84 / n)), rh = Math.max(5, rp - 3), ry = y0 + 46;
+      for (k = 0; k < n; k++) {
+        var q = Math.max(0, Math.min(g.capacity, g.senders[k].q || 0)), yy = ry + k * rp;
+        ctx.fillStyle = C.muted; ctx.font = '700 11px ' + SANS; ctx.textAlign = 'left';
+        if (rp >= 10) ctx.fillText('in ' + (k + 1), x0, yy + rh / 2);
+        ctx.fillStyle = C.mist; ctx.fillRect(x0 + labW, yy, barW, rh);
+        ctx.fillStyle = g.paused ? C.signal : C.ink; ctx.fillRect(x0 + labW, yy, barW * q / g.capacity, rh);
+        ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.strokeRect(x0 + labW + 0.5, yy + 0.5, barW - 1, rh - 1);
+      }
+      // all input buffers together, with the PAUSE level and this run's warn level
+      var ty = y0 + 138, th = 16, bx = x0 + labW, fill = Math.max(0, Math.min(1, (g.queue || 0) / (g.capacity || 1)));
+      ctx.fillStyle = C.mist; ctx.fillRect(bx, ty, barW, th);
+      ctx.fillStyle = g.paused ? C.signal : C.ink; ctx.fillRect(bx, ty, barW * fill, th);
+      ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, ty + 0.5, barW - 1, th - 1);
+      var wx = bx + barW * WARN_AT[r.key], px = bx + barW * 0.8;
+      ctx.strokeStyle = C.ink; ctx.lineWidth = 2;
+      if (ctx.setLineDash) ctx.setLineDash([2, 3]);
+      ctx.beginPath(); ctx.moveTo(wx, ty - 4); ctx.lineTo(wx, ty + th + 4); ctx.stroke();
+      if (ctx.setLineDash) ctx.setLineDash([]);
+      ctx.strokeStyle = C.signalDeep; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(px, ty - 4); ctx.lineTo(px, ty + th + 4); ctx.stroke();
+      ctx.font = '700 12px ' + SANS; ctx.textAlign = 'center';
+      ctx.fillStyle = C.ink; ctx.fillText('warn', wx, ty - 11);
+      ctx.fillStyle = C.signalDeep; ctx.fillText('PAUSE', px, ty + th + 13);
+      ctx.fillStyle = C.muted; ctx.font = '600 12px ' + SANS; ctx.textAlign = 'left';
+      ctx.fillText('all inputs together', x0 + labW, ty + th + 13);
+      // the output buffer toward the receiver
+      var ox = x0 + bw - outW, oy = y0 + 46 + 12;
+      ctx.fillStyle = C.muted; ctx.font = '700 12px ' + SANS; ctx.textAlign = 'center';
+      ctx.fillText(outW > 70 ? 'out · to receiver' : 'out', ox + outW / 2, oy - 16);
+      var sp = 20, tw = 3 * sp + 6;
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(ox + (outW - tw) / 2, oy - 6, tw, 36);
+      ctx.strokeStyle = C.line; ctx.lineWidth = 1.2; ctx.strokeRect(ox + (outW - tw) / 2 + 0.5, oy - 5.5, tw - 1, 35);
+      var slot = [null, null, null];
+      g.packets.forEach(function (pk) { if (pk.leg === 'out' && pk.age >= 0 && pk.age < 3) slot[pk.age] = pk; });
+      for (j = 0; j < 3; j++) {
+        ctx.fillStyle = slot[j] ? (slot[j].marked ? C.signal : C.ink) : C.mist2;
+        ctx.fillRect(ox + (outW - tw) / 2 + 4 + j * sp, oy, sp - 6, 24);
+      }
+      ctx.fillStyle = C.muted; ctx.font = '600 11px ' + SANS; ctx.textAlign = 'center';
+      ctx.fillText('orange = marked', ox + outW / 2, oy + 42);
+      // PAUSE goes back from the full input buffers to every sender
+      if (g.paused) {
+        ctx.fillStyle = C.signalDeep; ctx.font = '700 12px ' + SANS; ctx.textAlign = 'left';
+        ctx.fillText('PAUSE sent to every sender', x0, y0 + 190);
+      }
+      ctx.textAlign = 'start';
+    }
+
     function drawStrip() {
       var ctx = strip.ctx;
       if (!ctx) return;
-      ctx.clearRect(0, 0, W, H1);
+      ctx.clearRect(0, 0, WS, H1);
       ctx.textBaseline = 'middle';
-      var colW = W / 3;
       s.runs.forEach(function (r, i) {
-        var g = r.game, x0 = i * colW + 10, w = colW - 20;
-        ctx.fillStyle = C.ink; ctx.font = '700 15px ' + SANS; ctx.textAlign = 'left';
-        ctx.fillText(r.label + ' warning', x0, 14);
-        // switch buffer meter with the PAUSE level marked
-        var by = 30, bh = 20;
-        ctx.fillStyle = C.mist; ctx.fillRect(x0, by, w, bh);
-        var fill = Math.max(0, Math.min(1, (g.queue || 0) / (g.capacity || 1)));
-        ctx.fillStyle = g.paused ? C.signal : C.ink;
-        ctx.fillRect(x0, by, w * fill, bh);
-        ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, by + 0.5, w - 1, bh - 1);
-        var px = x0 + w * 0.8;
-        ctx.strokeStyle = C.signalDeep; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(px, by - 4); ctx.lineTo(px, by + bh + 4); ctx.stroke();
-        ctx.fillStyle = C.muted; ctx.font = '600 12px ' + SANS;
-        ctx.fillText('switch buffer', x0, by + bh + 14);
-        ctx.textAlign = 'right'; ctx.fillStyle = C.signalDeep;
-        ctx.fillText('PAUSE level', x0 + w, by + bh + 14);
-        // sender speeds
-        var n = g.senders.length, sw = Math.max(6, Math.min(20, (w - (n - 1) * 4) / n)), sy = 92, sh = 16;
-        ctx.textAlign = 'left';
-        for (var k = 0; k < n; k++) {
-          var sx = x0 + k * (sw + 4), rate = Math.max(0, Math.min(1, g.senders[k].rate));
-          ctx.fillStyle = C.mist2; ctx.fillRect(sx, sy, sw, sh);
-          ctx.fillStyle = g.paused ? C.line : C.steel; ctx.fillRect(sx, sy + sh * (1 - rate), sw, sh * rate);
+        if (wide) {
+          var colW = WS / 3;
+          drawBlock(r, i, i * colW + 14, 0, colW - 28);
+          if (i > 0) { ctx.strokeStyle = C.mist2; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(i * colW, 10); ctx.lineTo(i * colW, BLK - 10); ctx.stroke(); }
+        } else {
+          drawBlock(r, i, 10, i * BLK, WS - 20);
+          if (i > 0) { ctx.strokeStyle = C.mist2; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(10, i * BLK); ctx.lineTo(WS - 10, i * BLK); ctx.stroke(); }
         }
-        ctx.fillStyle = g.paused ? C.signalDeep : C.muted; ctx.font = '700 12px ' + SANS; ctx.textAlign = 'right';
-        ctx.fillText(g.paused ? 'PAUSED' : 'sending', x0 + w, sy + sh / 2);
       });
       ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
     }
@@ -148,7 +195,7 @@
       ctx.textBaseline = 'middle';
       var cnt = counts(s), top = axisMax(Math.max.apply(null, cnt)), i;
       // ---- histogram (left) ----
-      var hx = 40, hy = 28, hw = 230, hh = 170;
+      var hx = 40, hy = 28, hw = wide ? 300 : 150, hh = 170;
       ctx.fillStyle = C.ink; ctx.font = '700 14px ' + SANS; ctx.textAlign = 'left';
       ctx.fillText('PAUSE count so far', hx - 30, 10);
       ctx.font = '600 12px ' + SANS; ctx.fillStyle = C.muted; ctx.textAlign = 'right';
@@ -158,7 +205,7 @@
         ctx.beginPath(); ctx.moveTo(hx, y); ctx.lineTo(hx + hw, y); ctx.stroke();
         ctx.fillText(String(Math.round(top * f)), hx - 6, y);
       });
-      var bw = 52, gap = (hw - bw * 3) / 4;
+      var bw = wide ? 60 : 34, gap = (hw - bw * 3) / 4;
       for (i = 0; i < 3; i++) {
         var bx = hx + gap + i * (bw + gap), bh = hh * cnt[i] / top;
         ctx.fillStyle = C.ink; ctx.fillRect(bx, hy + hh - bh, bw, bh);
@@ -168,7 +215,7 @@
         ctx.fillText(s.runs[i].label, bx + bw / 2, hy + hh + 16);
       }
       // ---- running graph (right) ----
-      var gx = 330, gy = hy, gw = 290, gh = hh, T = Math.max(60, s.tick);
+      var gx = wide ? 430 : 230, gy = hy, gw = wide ? 400 : 150, gh = hh, T = Math.max(60, s.tick);
       ctx.fillStyle = C.ink; ctx.font = '700 14px ' + SANS; ctx.textAlign = 'left';
       ctx.fillText('PAUSE count over time', gx, 10);
       ctx.font = '600 12px ' + SANS; ctx.fillStyle = C.muted; ctx.textAlign = 'right';

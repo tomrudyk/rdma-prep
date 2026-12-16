@@ -683,6 +683,7 @@ body[data-view="intro"] .controls { display: none; }
 .path-box { padding: .45rem .7rem; font-size: .95rem; font-weight: 600; line-height: 1.25; color: var(--ink); background: #fff; border: 2px solid var(--ink); border-radius: var(--radius-s); }
 .path-box.is-cpu { background: var(--ink); color: #fff; }
 .path-box.is-nic { border-width: 3px; }
+.path-box.is-skipped { background: transparent; border-style: dashed; border-color: var(--muted); color: var(--muted); text-decoration: line-through; font-weight: 500; }
 .path-box.is-net { background: transparent; border-style: dashed; border-color: var(--muted); color: var(--muted); }
 .path-arrow { color: var(--muted); font-weight: 700; }
 .path-note { margin: .6rem 0 0; font-size: 1rem; color: var(--text); line-height: 1.45; }
@@ -693,7 +694,7 @@ body[data-view="intro"] .controls { display: none; }
 /* ---------- step 4: head-of-line blocking across hops ---------- */
 .hol-toy { padding: 1.25rem; background: var(--mist); border-radius: var(--radius-m); }
 .hol-stage { display: flex; justify-content: center; }
-.hol-canvas { width: 100%; max-width: 640px; height: auto; margin: 0 auto; background: var(--paper); border-radius: var(--radius-s); }
+.hol-canvas { width: 100%; max-width: 1180px; height: auto; margin: 0 auto; background: var(--paper); border-radius: var(--radius-s); }
 .hol-stats { display: flex; flex-wrap: wrap; gap: .6rem 1.1rem; margin-top: 1rem; }
 .hol-stat { margin: 0; display: inline-flex; align-items: baseline; gap: .7rem; padding: .45rem .9rem; background: #fff; border: 2px solid var(--line); border-radius: var(--radius-s); }
 .hol-stat-label { font-size: .85rem; font-weight: 700; color: var(--muted); }
@@ -750,3 +751,7 @@ body[data-view="intro"] .controls { display: none; }
 /* on a wide screen the drawing may be wider than the text column, so its labels stay readable */
 @media (min-width: 900px) { .pc-toy { width: min(1180px, calc(100vw - 3rem)); position: relative; left: 50%; transform: translateX(-50%); } }
 @media (max-width: 480px) { .pc-toy { padding: .75rem .5rem; margin-left: -.35rem; margin-right: -.35rem; } }
+
+/* any animation that should be wider than the text column on a wide screen: add class "wide-toy" to its box */
+@media (min-width: 900px) { .wide-toy { width: min(1180px, calc(100vw - 3rem)); position: relative; left: 50%; transform: translateX(-50%); } }
+.wide-toy canvas { width: 100%; max-width: 1180px; height: auto; }

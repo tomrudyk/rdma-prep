@@ -191,28 +191,13 @@
     id: 's5-game', part: 1, minutes: 12, title: 'Your turn: stop the pile-up', gated: true, quotes: ['q13'],
     render: function (el, api) {
       var U = ui(), G = gv();
-      var HINT = 'Try the slow-down switch, then let it run';
       text(el, 'Now you are in charge. You can turn a slow-down signal on or off, choose when the warning is sent, and change the number of senders. Every change restarts the run. Watch the PAUSE counter, and watch which sender gets the warning.');
       el.appendChild(U.chip('ECN', 'Explicit Congestion Notification: a switch marks a packet to warn that its queue is getting long.'));
       el.appendChild(U.chip('CNP', 'Congestion Notification Packet: the small message a receiver sends back to tell the sender to slow down.'));
       el.appendChild(U.chip('DCTCP', 'Data Center TCP: a scheme for TCP in which switches mark packets when the queue is long and senders slow down in proportion. DCQCN borrows its switch rule.'));
       var start = loadSettings();
-      // A signal that is already on when the step opens counts as the switch-on.
-      var togglesOn = start.cfg.signal ? 1 : 0, ticks = 0, gameDone = false, quizDone = false, prevSignal = start.cfg.signal, shownHint = null;
-      function hintNow() {
-        if (!gameDone) return togglesOn >= 1 ? 'Good. Now let it run a little longer' : HINT;
-        return quizDone ? '' : 'Now answer the question below';
-      }
-      function refresh() {
-        var h = hintNow();
-        if (h !== shownHint) { shownHint = h; api.setHint(h); }
-        if (gameDone && quizDone) api.openGate();
-      }
-      function check() {
-        if (!gameDone && G.gateReady({ togglesOn: togglesOn, ticks: ticks })) gameDone = true;
-        refresh();
-      }
-      refresh();
+      // The game and the comparison are for exploring: Next unlocks as soon as the question is answered correctly.
+      var done = U.gateAll(api, ['quiz'], 'Answer the question to unlock Next');
       if (!start.stored) saveSettings(start.cfg);
       var game = G.mount(el, {
         config: start.cfg,
@@ -221,13 +206,9 @@
         speed: 'slow',
         motion: api.motion,
         onEvent: function (e) {
-          if (e.type === 'tick') { if (togglesOn >= 1) ticks += 1; if (ticks % 10 === 0 || ticks === G.GATE_TICKS) check(); }
-          else if (e.type === 'setting') {
-            if (e.settings.signal && !prevSignal) togglesOn += 1;
-            prevSignal = !!e.settings.signal;
+          if (e.type === 'setting') {
             saveSettings(e.settings);
             if (e.settings.senders !== compare.getState().senders) compare.setSenders(e.settings.senders);
-            check();
           }
         },
       });
@@ -239,7 +220,7 @@
           { text: 'The buffer reaches the PAUSE level first, so PAUSE still fires and stops everyone.', correct: true, why: 'The warning has to take effect before the PAUSE level. Try the Late setting in the game to see PAUSE keep firing.' },
           { text: 'The switch starts dropping packets.', why: 'The network is lossless. It falls back on PAUSE, not on dropping.' },
         ],
-        onSolved: function () { quizDone = true; refresh(); },
+        onSolved: function () { done('quiz'); },
       }));
       return function () { game.destroy(); compare.destroy(); };
     },
